@@ -1,0 +1,33 @@
+# TIR Global Configuration
+tool:
+  name: "TIR"
+  version: "3.0.0-enterprise"
+
+limits:
+  max_apk_bytes: 524288000 # 500 MB
+  max_zip_entry_bytes: 67108864 # 64 MB per archive member
+  max_mitm_flow_bytes: 10000000
+  adb_timeout_seconds: 15
+  dynamic_duration_seconds: 25
+
+profiles:
+  quick:
+    description: "Fast manifest, metadata, and core static checks"
+    include_native_strings: false
+    include_sbom_cve: true
+  standard:
+    description: "Full 13-workspace static analysis + OWASP/regulatory enrichment"
+    include_native_strings: true
+    include_sbom_cve: true
+  deep:
+    description: "Full static analysis + call-graph reachability + deep DEX/native inspection"
+    include_native_strings: true
+    include_sbom_cve: true
+  regulatory:
+    description: "Full static analysis prioritizing RBI/SEBI/NPCI evidence collection"
+    include_native_strings: true
+    include_sbom_cve: true
+
+reporting:
+  redact_by_default: false
+  autoescape_html: true

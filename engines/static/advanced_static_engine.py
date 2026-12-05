@@ -36,21 +36,19 @@ class AdvancedStaticEngine:
         # 2. Refined SQL Injection Heuristics (STA-033)
         for dex_name, dex_content in dex_files_data.items():
             findings.extend(SQLiHeuristicAnalyzer.analyze_dex_code(dex_name, dex_content))
-        findings.extend(DeepLinkSecurityAnalyzer.audit_manifest_and_bytecode(self.manifest_xml, dex_files_data))
-        findings.extend(SDKVulnerabilityAnalyzer.audit_sdks(combined_dex))
 
         # 3. Batch 1 Static Engine (STA-021, STA-022, STA-024, STA-029, STA-030, STA-031, STA-035)
         batch1 = Batch1StaticEngine(self.apk_path, self.manifest_xml, self.declared_permissions)
         findings.extend(batch1.audit_all(dex_files_data, combined_dex))
 
-        # 3. Refined Deep-Link Scheme & Sink Analysis (STA-025)
+        # 4. Refined Deep-Link Scheme & Sink Analysis (STA-025)
         findings.extend(
             DeepLinkSecurityAnalyzer.audit_manifest_and_bytecode(
                 self.manifest_xml, dex_files_data
             )
         )
 
-        # 4. Third-Party SDK & Supply-Chain Signatures (STA-032)
+        # 5. Third-Party SDK & Supply-Chain Signatures (STA-032)
         findings.extend(SDKVulnerabilityAnalyzer.audit_sdks(combined_dex))
 
         # 5. Standard in-engine checks (STA-023, STA-026, STA-034)

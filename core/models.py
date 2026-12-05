@@ -35,6 +35,23 @@ class Confidence(str, Enum):
     HIGH = "High"
 
 
+class AutomationLevel(str, Enum):
+    AUTOMATED = "Automated"
+    ASSISTED = "Assisted"
+    MANUAL = "Manual"
+
+
+class ValidationStatus(str, Enum):
+    DETECTED = "Detected"
+    NEEDS_VALIDATION = "Needs Validation"
+    CONFIRMED = "Confirmed"
+    FALSE_POSITIVE = "False Positive"
+    NOT_REPRODUCIBLE = "Not Reproducible"
+    NOT_APPLICABLE = "Not Applicable"
+    REMEDIATED = "Remediated"
+    RETEST_REQUIRED = "Retest Required"
+
+
 class Finding(BaseModel):
     check_id: str
     title: str
@@ -49,10 +66,15 @@ class Finding(BaseModel):
     # Enhanced Component, CWE, and Standard References
     affected_component: Optional[str] = None
     source_file: Optional[str] = None
+    class_name: Optional[str] = None
+    method_name: Optional[str] = None
+    line_number: Optional[int] = None
     cwe_id: Optional[str] = None
     masvs_ref: Optional[str] = None
     mastg_ref: Optional[str] = None
     analysis_type: AnalysisType = AnalysisType.STATIC
+    automation_level: AutomationLevel = AutomationLevel.AUTOMATED
+    validation_status: ValidationStatus = ValidationStatus.DETECTED
     maswe_refs: List[str] = Field(default_factory=list)
     mastg_refs: List[str] = Field(default_factory=list)
     regulatory_refs: List[str] = Field(default_factory=list)
@@ -67,6 +89,8 @@ class Finding(BaseModel):
     poc_command: Optional[str] = None
     poc_expected: Optional[str] = None
     poc_observed: Optional[str] = None
+    remediation_example: Optional[str] = None
+    retest_procedure: Optional[str] = None
     
     # Reproduction / Evidence artifacts
     reproduction_sequence: Optional[List[str]] = None
@@ -77,6 +101,7 @@ class Finding(BaseModel):
 class AuditSession(BaseModel):
     session_id: str
     target_apk: str
+    app_name: Optional[str] = None
     package_name: Optional[str] = None
     version_name: Optional[str] = None
     timestamp: str
@@ -84,11 +109,30 @@ class AuditSession(BaseModel):
     ai_analysis: Optional[str] = None  # Holds Ollama's synthesized assessment
     file_size: Optional[str] = None
     sha256: Optional[str] = None
+    sha512: Optional[str] = None
     min_sdk: Optional[str] = "N/A"
     target_sdk: Optional[str] = "N/A"
     version_code: Optional[str] = "1"
     cert_status: Optional[str] = "Unverified"
     cert_fingerprint: Optional[str] = "N/A"
+    cert_subject: Optional[str] = "N/A"
     cert_issuer: Optional[str] = "N/A"
-    permissions: List[Dict[str, Any]] = []
+    cert_valid_from: Optional[str] = "N/A"
+    cert_valid_to: Optional[str] = "N/A"
+    signing_schemes: List[str] = Field(default_factory=list)
+    debuggable: Optional[bool] = None
+    package_type: str = "APK"
+    split_apks: List[str] = Field(default_factory=list)
+    exported_components: Dict[str, List[str]] = Field(default_factory=dict)
+    deep_links: List[Dict[str, Any]] = Field(default_factory=list)
+    native_libraries: List[str] = Field(default_factory=list)
+    embedded_sdks: List[str] = Field(default_factory=list)
+    network_security_configs: List[str] = Field(default_factory=list)
+    permissions: List[Dict[str, Any]] = Field(default_factory=list)
+    completion_status: str = "completed"
+    assessment_profile: str = "standard"
+    report_version: str = "1.0"
+    tool_version: str = "TIR Auditor v3.0-enterprise"
+    coverage_summary: Dict[str, Any] = Field(default_factory=dict)
+    device_compatibility: Dict[str, Any] = Field(default_factory=dict)
 

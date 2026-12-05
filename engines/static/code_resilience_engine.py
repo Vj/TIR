@@ -2,7 +2,7 @@ import struct
 import zipfile
 import re
 from typing import List, Dict, Any, Set
-from core.models import Finding, Severity, CheckStatus
+from core.models import AutomationLevel, Finding, Severity, CheckStatus
 
 class CodeResilienceEngine:
     def __init__(self, apk_path: str):
@@ -25,9 +25,12 @@ class CodeResilienceEngine:
                 missing_mitigations: Dict[str, Set[str]] = {
                     "PIE": set(),
                     "NX": set(),
-                    "RELRO": set()
+                    "RELRO": set(),
+                    "RPATH_RUNPATH": set(),
                 }
                 unsafe_symbols_found: Set[str] = set()
+                overflow_indicators: Set[str] = set()
+                jni_symbols: Set[str] = set()
 
                 for path in arch_paths:
                     elf_data = z.read(path)
@@ -42,10 +45,19 @@ class CodeResilienceEngine:
                         missing_mitigations["NX"].add(arch)
                     if not protections["relro"]:
                         missing_mitigations["RELRO"].add(arch)
+                    if protections["has_rpath"]:
+                        missing_mitigations["RPATH_RUNPATH"].add(arch)
 
-                    for sym in ["strcpy", "strcat", "sprintf", "gets"]:
-                        if sym.encode() in elf_data:
+                    for sym in ("strcpy", "strcat", "sprintf", "vsprintf", "gets", "memcpy"):
+                        if re.search(rb"\b" + sym.encode() + rb"\b", elf_data):
                             unsafe_symbols_found.add(sym)
+
+                    for ovf_sym in ("atoi", "atol", "realloc", "calloc"):
+                        if re.search(rb"\b" + ovf_sym.encode() + rb"\b", elf_data):
+                            overflow_indicators.add(ovf_sym)
+
+                    for jni_m in re.findall(rb"(JNI_OnLoad|Java_[A-Za-z0-9_]{3,80})", elf_data)[:8]:
+                        jni_symbols.add(jni_m.decode("latin-1", errors="ignore"))
 
                 # AND-CODE-02: Stack Canary & Exploit Mitigations (Grouped by library)
                 if missing_canary_archs:
@@ -56,6 +68,7 @@ class CodeResilienceEngine:
                         tab_index=7,
                         severity=Severity.HIGH,
                         status=CheckStatus.FAIL,
+                        source_file=arch_paths[0],
                         description=f"Native binary '{lib_name}' lacks stack smashing protection (Stack Canary) across {len(missing_canary_archs)} architecture(s).",
                         evidence=f"Vulnerable architectures ({len(missing_canary_archs)}): {', '.join(missing_canary_archs)}\nLocations:\n" + "\n".join(f"- {p}" for p in arch_paths),
                         remediation="Recompile native code with -fstack-protector-strong."
@@ -68,22 +81,68 @@ class CodeResilienceEngine:
                         tab_index=7,
                         severity=Severity.INFO,
                         status=CheckStatus.PASS,
+                        source_file=arch_paths[0],
                         description=f"Native shared library '{lib_name}' enforces Stack Canaries across all architectures.",
                         evidence=f"Verified across {len(arch_paths)} architecture(s)."
                     ))
 
-                # AND-CODE-05: Insecure Native Function Imports (Grouped by library)
-                if unsafe_symbols_found:
+                # Emit PIE / NX / RELRO / RPATH mitigation gaps
+                mitigation_issues = [
+                    f"{k} ({', '.join(sorted(v))})"
+                    for k, v in missing_mitigations.items()
+                    if v
+                ]
+                if mitigation_issues:
                     findings.append(Finding(
-                        check_id="AND-CODE-05",
-                        title=f"Unsafe C Functions Imported: {lib_name}",
+                        check_id="AND-CODE-02",
+                        title=f"Native Binary Mitigation Gaps: {lib_name}",
                         category="MASVS-CODE",
                         tab_index=7,
                         severity=Severity.MEDIUM,
-                        status=CheckStatus.FAIL,
-                        description=f"Native library '{lib_name}' imports memory-unsafe symbols: {', '.join(sorted(unsafe_symbols_found))}.",
-                        evidence=f"Library: {lib_name}\nSymbols: {sorted(list(unsafe_symbols_found))}\nFound across {len(arch_paths)} architecture(s).",
-                        remediation="Replace legacy C memory routines with bounds-checked alternatives (snprintf, strncpy)."
+                        status=CheckStatus.NEEDS_REVIEW,
+                        automation_level=AutomationLevel.ASSISTED,
+                        source_file=arch_paths[0],
+                        description=f"Native library '{lib_name}' exhibited missing compile/link mitigations or RPATH/RUNPATH entries.",
+                        evidence="Flagged mitigations: " + "; ".join(mitigation_issues),
+                        remediation="Compile with -fPIE/-pie, non-executable stack (-z noexecstack), full RELRO (-Wl,-z,relro,-z,now), and avoid RPATH/RUNPATH.",
+                    ))
+
+                # AND-CODE-05: Insecure Native Function Imports (Never classify import alone as confirmed)
+                if unsafe_symbols_found:
+                    findings.append(Finding(
+                        check_id="AND-CODE-05",
+                        title=f"Unsafe C Functions Imported (Needs Context Validation): {lib_name}",
+                        category="MASVS-CODE",
+                        tab_index=7,
+                        severity=Severity.MEDIUM,
+                        status=CheckStatus.NEEDS_REVIEW,
+                        automation_level=AutomationLevel.ASSISTED,
+                        source_file=arch_paths[0],
+                        description=(
+                            f"Native library '{lib_name}' contains references to memory-unsafe symbols ({', '.join(sorted(unsafe_symbols_found))}). "
+                            "An imported symbol alone is not a confirmed vulnerability; validate caller bounds and untrusted input reachability."
+                        ),
+                        evidence=(
+                            f"Library: {lib_name}\nSymbols: {sorted(list(unsafe_symbols_found))}\n"
+                            f"Overflow/Allocation Helpers: {sorted(list(overflow_indicators)) or 'None'}\n"
+                            f"Found across {len(arch_paths)} architecture(s)."
+                        ),
+                        remediation="Verify bounds checks at call sites and replace legacy C memory routines with bounds-checked alternatives (snprintf, strncpy) plus -D_FORTIFY_SOURCE=2."
+                    ))
+
+                if jni_symbols:
+                    findings.append(Finding(
+                        check_id="STA-NATIVE-JNI",
+                        title=f"JNI Native Entrypoints Identified: {lib_name}",
+                        category="MASVS-CODE",
+                        tab_index=7,
+                        severity=Severity.INFO,
+                        status=CheckStatus.NEEDS_REVIEW,
+                        automation_level=AutomationLevel.ASSISTED,
+                        source_file=arch_paths[0],
+                        description=f"Native library '{lib_name}' exports JNI bridges; verify parameter validation, integer overflow guards, and secret handling across the Java/Native boundary.",
+                        evidence="JNI Symbols:\n" + "\n".join(f"- {s}" for s in sorted(jni_symbols)),
+                        remediation="Validate all JNI buffer lengths, array bounds, and exception states before native processing.",
                     ))
 
         return findings
@@ -170,13 +229,12 @@ class CodeResilienceEngine:
 
     def _parse_elf_headers(self, data: bytes) -> Dict[str, bool]:
         """Parses basic ELF structures in memory to evaluate compile-time protections."""
-        result = {"has_canary": False, "is_pie": False, "nx_stack": True, "relro": False}
+        result = {"has_canary": False, "is_pie": False, "nx_stack": True, "relro": False, "has_rpath": False}
 
         if len(data) < 52 or data[:4] != b"\x7fELF":
             return result
 
         # Check 32-bit vs 64-bit ELF class
-        is_64 = data[4] == 2
         e_type_offset = 16
         e_type = struct.unpack("<H" if data[5] == 1 else ">H", data[e_type_offset:e_type_offset + 2])[0]
         # ET_DYN (value 3) indicates shared library or PIE executable
@@ -192,6 +250,8 @@ class CodeResilienceEngine:
             result["nx_stack"] = True
         if b"\x52\xe5\x74\x64" in data or b"GNU_RELRO" in data:
             result["relro"] = True
+        if b"RPATH" in data or b"RUNPATH" in data:
+            result["has_rpath"] = True
 
         return result
 

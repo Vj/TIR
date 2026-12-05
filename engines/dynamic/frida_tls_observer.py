@@ -8,7 +8,7 @@ from core.models import AnalysisType, CheckStatus, Confidence, Finding, Severity
 
 
 class FridaTLSObserver:
-    def __init__(self, package_name: str, device_id: Optional[str] = None):
+    def __init__(self, package_name: str, device_id: Optional[str] = None, script_name: str = "tls_observer.js"):
         self.package_name = package_name
         self.device_id = device_id
         self.device = None
@@ -16,7 +16,10 @@ class FridaTLSObserver:
         self.script = None
         self.events: List[Dict[str, Any]] = []
         self.error: Optional[str] = None
-        self.script_path = Path(__file__).resolve().parents[2] / "scripts" / "dynamic" / "tls_observer.js"
+        if script_name not in {"tls_observer.js", "runtime_observer.js"}:
+            raise ValueError("Unsupported Frida observer script name")
+        self.script_name = script_name
+        self.script_path = Path(__file__).resolve().parents[2] / "scripts" / "dynamic" / script_name
 
     def _on_message(self, message, data):
         if message.get("type") == "send":

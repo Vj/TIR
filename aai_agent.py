@@ -3,7 +3,10 @@ import json
 import os
 import sys
 import datetime
-import ollama
+try:
+    import ollama
+except ImportError:
+    ollama = None
 
 from aai_bridge import TIRToolbox
 from core.models import Finding, Severity, CheckStatus, AuditSession
@@ -243,24 +246,35 @@ TOOL_DISPATCHER["record_finding_with_evidence"] = lambda args: TIRToolbox.record
     args["package_name"], args["check_id"], args["title"], args["severity"], args["description"], args["remediation"]
 )
 
-SYSTEM_PROMPT = """You are an autonomous Mobile Application Security Auditor integrated with the TIR (Test, Inspection & Reporting) framework.
+SYSTEM_PROMPT = """You are an advisory Mobile Application Security Assistant integrated with the TIR (Test, Inspection & Reporting) framework.
 
-Execution Workflow:
+Safety & Evidence Integrity Rules:
 1. Always start by executing 'run_static_scan' on the APK.
-2. Next, audit device root and dynamic runtime controls ('audit_device_environment', 'audit_root_data_isolation', 'audit_runtime_verification').
-3. Use 'inspect_current_screen' and 'perform_ui_action' if dynamic screen navigation is required.
-4. Only call 'record_finding_with_evidence' when you have confirmed a specific vulnerability with a valid check_id, title, and technical evidence. Never pass empty string arguments.
-5. Provide a thorough synthesis across OWASP MASVS categories.
-Your Responsibilities:
-1. Invoke TIR tools ('run_static_scan', 'audit_device_environment', 'test_runtime_protections', etc.) against the target application.
-2. Critically analyze findings across the 13 OWASP MASVS categories and extended tests, separating genuine flaws from benign design choices.
-3. For verified vulnerabilities, clearly state the technical root cause and provide complete, copy-paste ready defensive code snippets (Kotlin, Java, ProGuard, or XML configurations).
-4. Deliver an executive-level summary and actionable developer remediation plan. Do not generate weaponized attack payloads."""
+2. Every explanation, correlation, or remediation recommendation MUST cite deterministic scanner evidence from tool outputs.
+3. Never independently mark a vulnerability as 'Confirmed' without supporting deterministic/runtime evidence; treat static pattern matches as 'Detected' or 'Needs Validation'.
+4. Never execute arbitrary OS commands or generate weaponized exploit payloads.
+5. Focus on: explaining findings in clear language, correlating related findings, highlighting potential false positives, suggesting manual validation steps, mapping to OWASP MASVS, and drafting executive summaries & defensive code snippets."""
 
 
 def run_agentic_audit(apk_path: str, model_name: str = "llama3.1:8b", output_report: str = "combined_report.html"):
     print(f"[*] Starting TIR Agentic Auditor with model: {model_name}")
     print(f"[*] Target APK: {apk_path}\n")
+
+    orchestrator = TIROrchestrator(apk_path=apk_path)
+    if ollama is None:
+        print("[!] 'ollama' package is not installed; falling back to deterministic static scan report.")
+        collected_findings = orchestrator.execute_all_automated()
+        session = AuditSession(
+            session_id=f"TIR-AAI-{datetime.date.today().strftime('%Y%m%d')}-001",
+            target_apk=apk_path,
+            package_name=orchestrator.metadata.get("package_name", "Unknown"),
+            version_name=orchestrator.metadata.get("version_name", "1.0"),
+            timestamp=datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            findings=collected_findings,
+            ai_analysis="AI assistant offline (ollama unavailable); deterministic static findings reported.",
+        )
+        orchestrator.generate_pdf_report(session, output_pdf_path=os.path.abspath(output_report))
+        return
 
     client = ollama.Client()
     messages = [
@@ -272,7 +286,6 @@ def run_agentic_audit(apk_path: str, model_name: str = "llama3.1:8b", output_rep
     ]
 
     collected_findings: list[Finding] = []
-    orchestrator = TIROrchestrator(apk_path=apk_path)
 
     # Agent execution loop
     while True:

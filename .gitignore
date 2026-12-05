@@ -1,0 +1,22 @@
+# Python & Virtual Environments
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Generated Reports, Sessions & Evidence
+*.pdf
+tir_batch_reports/
+dynamic_targets.json
+sbom.json
+coverage_matrix.json
+api_report.json
+business_logic_workflow.json
+business_logic_report.html
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

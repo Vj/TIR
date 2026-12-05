@@ -179,14 +179,15 @@
       </div>
       
       <div class="meta-grid">
-        <div class="meta-item"><strong>Package:</strong> {{ session.package_name }}</div>
-        <div class="meta-item"><strong>Version:</strong> {{ session.version_name }} (Code: {{ session.version_code }})</div>
-        <div class="meta-item"><strong>Target / Min SDK:</strong> {{ session.target_sdk }} / {{ session.min_sdk }}</div>
+        <div class="meta-item"><strong>Application / Package:</strong> {{ session.app_name or session.package_name }} ({{ session.package_name }})</div>
+        <div class="meta-item"><strong>Version / Type:</strong> {{ session.version_name }} (Code: {{ session.version_code }}) · {{ session.package_type }}</div>
+        <div class="meta-item"><strong>Target / Min SDK:</strong> {{ session.target_sdk }} / {{ session.min_sdk }} · <strong>Debuggable:</strong> {{ session.debuggable if session.debuggable is not none else 'N/A' }}</div>
         <div class="meta-item"><strong>File Size:</strong> {{ session.file_size }}</div>
         <div class="meta-item"><strong>SHA-256 Hash:</strong> <code style="font-size: 11px; word-break: break-all;">{{ session.sha256 }}</code></div>
-        <div class="meta-item"><strong>Signing Cert:</strong> {{ session.cert_status }}</div>
+        {% if session.sha512 %}<div class="meta-item"><strong>SHA-512 Hash:</strong> <code style="font-size: 11px; word-break: break-all;">{{ session.sha512[:48] }}...</code></div>{% endif %}
+        <div class="meta-item"><strong>Signing Cert & Schemes:</strong> {{ session.cert_status }} {% if session.signing_schemes %}({{ session.signing_schemes | join(', ') }}){% endif %}</div>
         <div class="meta-item"><strong>Cert Fingerprint:</strong> <code style="font-size: 11px; word-break: break-all;">{{ session.cert_fingerprint }}</code></div>
-        <div class="meta-item"><strong>Assessment Date:</strong> {{ date }}</div>
+        <div class="meta-item"><strong>Assessment Date / Status:</strong> {{ date }} · v{{ session.report_version }} ({{ session.completion_status }})</div>
       </div>
     </div>
 
@@ -217,6 +218,56 @@
         <div style="font-size: 12px; color: #64748b;">Medium Severity</div>
       </div>
     </div>
+
+    {% if coverage_matrix %}
+    <div class="tab-section">
+      <div class="tab-header" onclick="toggleAccordion(this)">
+        <span>Management Dashboard &amp; Workspace Automation Coverage Matrix</span>
+        <span>▼</span>
+      </div>
+      <div class="tab-content">
+        <p style="font-size:12px;color:#64748b;margin-top:0;">
+          Each workspace separates <strong>Automated</strong> (tool-executed without analyst intervention),
+          <strong>Assisted</strong> (evidence collected; human validation required), and
+          <strong>Manual</strong> (requires analyst testing/judgment) checks.
+        </p>
+        <table class="perm-table">
+          <thead>
+            <tr>
+              <th>Workspace</th>
+              <th>MASVS</th>
+              <th>Automated</th>
+              <th>Assisted</th>
+              <th>Manual</th>
+              <th>Findings (Fail / Review / Pass)</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in coverage_matrix %}
+            <tr>
+              <td><strong>{{ "%02d" | format(row.tab_index) }}. {{ row.workspace }}</strong></td>
+              <td><code>{{ row.masvs }}</code></td>
+              <td>{{ row.automated.executed }}/{{ row.automated.defined }} ({{ row.automated.findings }} items)</td>
+              <td>{{ row.assisted.executed }}/{{ row.assisted.defined }} ({{ row.assisted.findings }} items)</td>
+              <td>{{ row.manual.executed }}/{{ row.manual.defined }} ({{ row.manual.findings }} items)</td>
+              <td>{{ row.fail_count }} / {{ row.needs_review_count }} / {{ row.pass_count }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+    {% endif %}
+
+    {% if session.ai_analysis %}
+    <div class="tab-section">
+      <div class="tab-header" onclick="toggleAccordion(this)"><span>AI-Assisted Evidence Analysis Summary (Advisory)</span><span>▼</span></div>
+      <div class="tab-content">
+        <p style="font-size:11px;color:#64748b;">Advisory synthesis grounded strictly in deterministic scanner evidence; analyst validation governs final confirmation.</p>
+        <pre class="evidence-box">{{ session.ai_analysis }}</pre>
+      </div>
+    </div>
+    {% endif %}
 
     {% if regulatory_summary %}
     <div class="tab-section">
@@ -364,6 +415,8 @@
               </span>
               <span class="badge {{ item.status.value | replace(' ', '-') }}">{{ item.status.value }}</span>
               <span class="badge {{ item.severity.value }}">{{ item.severity.value }}</span>
+              <span class="badge" style="background:#334155;">{{ item.automation_level.value }}</span>
+              <span class="badge" style="background:#475569;">{{ item.validation_status.value }}</span>
               <span class="badge">Verification: {{ item.verification_status.value }}</span>
               <span class="badge">Confidence: {{ (item.confidence_score * 100) | int }}%</span>
             </span>
@@ -374,6 +427,16 @@
             {% if item.affected_component %}
             <span style="background: #e2e8f0; color: #334155; padding: 2px 6px; border-radius: 3px;">
               <strong>Target:</strong> <code>{{ item.affected_component }}</code>
+            </span>
+            {% endif %}
+            {% if item.source_file %}
+            <span style="background: #e2e8f0; color: #334155; padding: 2px 6px; border-radius: 3px;">
+              <strong>File:</strong> <code>{{ item.source_file }}</code>
+            </span>
+            {% endif %}
+            {% if item.class_name %}
+            <span style="background: #e2e8f0; color: #334155; padding: 2px 6px; border-radius: 3px;">
+              <strong>Class/Method:</strong> <code>{{ item.class_name }}{% if item.method_name %}#{{ item.method_name }}{% endif %}</code>
             </span>
             {% endif %}
 
@@ -455,6 +518,12 @@
           {% if item.remediation %}
           <div class="remediation-box">
             <strong>Remediation:</strong> {{ item.remediation }}
+            {% if item.remediation_example %}
+            <pre class="evidence-box" style="margin-top:6px;">{{ item.remediation_example }}</pre>
+            {% endif %}
+            {% if item.retest_procedure %}
+            <div style="margin-top:4px;font-size:12px;"><strong>Retest Procedure:</strong> {{ item.retest_procedure }}</div>
+            {% endif %}
           </div>
           {% endif %}
         </div>

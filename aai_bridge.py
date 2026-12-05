@@ -5,6 +5,8 @@ from typing import Dict, Any, List, Optional
 
 from core.orchestrator import TIROrchestrator
 from core.models import Finding, CheckStatus, Severity
+from core.test_cases import compute_workspace_coverage_matrix
+from engines.api.api_security_engine import APISecurityEngine
 from engines.dynamic.adb_client import ADBBridge
 from engines.dynamic.storage_engine import StorageEngine
 from engines.dynamic.root_environment_engine import RootEnvironmentEngine
@@ -14,7 +16,10 @@ from engines.dynamic.intent_fuzzer_engine import IntentFuzzerEngine
 from engines.dynamic.network_runtime_engine import NetworkRuntimeEngine
 from engines.dynamic.root_isolation_engine import RootIsolationEngine
 from engines.dynamic.runtime_verification_engine import RuntimeVerificationEngine
+from engines.dynamic.runtime_inspection_engine import RuntimeInspectionEngine
+from engines.dynamic.shell_test_engine import ShellTestEngine
 from engines.dynamic.agent_navigator import AgentNavigator
+from engines.static.supply_chain_engine import SupplyChainEngine
 
 _global_navigator: Optional[AgentNavigator] = None
 
@@ -51,6 +56,15 @@ class TIRToolbox:
                     "category": f.category,
                     "severity": f.severity.value,
                     "status": f.status.value,
+                    "validation_status": getattr(f.validation_status, "value", str(f.validation_status)),
+                    "automation_level": getattr(f.automation_level, "value", str(f.automation_level)),
+                    "verification_status": f.verification_status.value,
+                    "confidence_score": f.confidence_score,
+                    "masvs_ref": f.masvs_ref,
+                    "mastg_refs": f.mastg_refs,
+                    "regulatory_refs": f.regulatory_refs,
+                    "class_name": f.class_name,
+                    "method_name": f.method_name,
                     "description": f.description,
                     "evidence": f.evidence,
                     "remediation": f.remediation,
@@ -299,33 +313,68 @@ class TIRToolbox:
         return nav.execute_interaction(action_type=action_type, target=target, value=value)
 
     @staticmethod
-    def record_finding_with_evidence(
-        package_name: str,
-        check_id: str,
-        title: str,
-        severity: str,
-        description: str,
-        remediation: str
-    ) -> str:
-        """
-        Captures a screenshot, pulls recent logs, records the reproduction path,
-        and saves it as verified evidence for the final report.
-        """
-        nav = get_navigator(package_name)
-        evidence = nav.capture_evidence_artifact(check_id=check_id, label=title)
-        
-        finding_dict = {
-            "check_id": check_id,
-            "title": title,
-            "severity": severity,
-            "status": "Fail",
-            "description": description,
-            "remediation": remediation,
-            "evidence_image": evidence["evidence_image"],
-            "evidence_log": evidence["evidence_log"],
-            "reproduction_sequence": evidence["reproduction_sequence"]
-        }
-        return json.dumps(finding_dict, indent=2)
+    def run_shell_checks(package_name: str, device_id: Optional[str] = None) -> str:
+        """Execute read-only ADB shell checks (TracerPid and DEBUGGABLE flag)."""
+        try:
+            findings = ShellTestEngine(package_name=package_name, device_id=device_id).audit_all()
+            return json.dumps([f.model_dump(mode="json") for f in findings], indent=2)
+        except Exception as e:
+            return json.dumps({"error": f"Shell checks failure: {str(e)}"})
+
+    @staticmethod
+    def run_runtime_inspection(package_name: str, device_id: Optional[str] = None) -> str:
+        """Execute read-only runtime process UID, service, permission, and sandbox inspection."""
+        try:
+            findings = RuntimeInspectionEngine(package_name=package_name, device_id=device_id).audit()
+            return json.dumps([f.model_dump(mode="json") for f in findings], indent=2)
+        except Exception as e:
+            return json.dumps({"error": f"Runtime inspection failure: {str(e)}"})
+
+    @staticmethod
+    def get_workspace_coverage(apk_path: str) -> str:
+        """Compute Automated / Assisted / Manual workspace coverage matrix for an APK."""
+        resolved_path = os.path.abspath(apk_path)
+        if not os.path.exists(resolved_path):
+            return json.dumps({"error": f"File not found: {resolved_path}"})
+        try:
+            findings = TIROrchestrator(apk_path=resolved_path).execute_all_automated()
+            return json.dumps(compute_workspace_coverage_matrix(findings), indent=2)
+        except Exception as e:
+            return json.dumps({"error": f"Coverage matrix failure: {str(e)}"})
+
+    @staticmethod
+    def export_sbom(apk_path: str, sbom_format: str = "cyclonedx", output_path: str = "sbom.json") -> str:
+        """Generate a CycloneDX or SPDX SBOM from an APK."""
+        resolved_path = os.path.abspath(apk_path)
+        if not os.path.exists(resolved_path):
+            return json.dumps({"error": f"File not found: {resolved_path}"})
+        try:
+            orch = TIROrchestrator(apk_path=resolved_path)
+            sc = SupplyChainEngine(resolved_path)
+            pkg = orch.metadata.get("package_name") or "unknown"
+            ver = orch.metadata.get("version_name") or "unknown"
+            out = sc.export_spdx(pkg, pkg, ver, output_path) if sbom_format == "spdx" else sc.export_cyclonedx(pkg, pkg, ver, output_path)
+            return json.dumps({"status": "ok", "format": sbom_format, "output": str(out)})
+        except Exception as e:
+            return json.dumps({"error": f"SBOM export failure: {str(e)}"})
+
+    @staticmethod
+    def analyze_jwt(token: str) -> str:
+        """Inspect a JWT offline for algorithm and claim hygiene issues."""
+        try:
+            findings = APISecurityEngine().analyze_jwt(token)
+            return json.dumps([f.model_dump(mode="json") for f in findings], indent=2)
+        except Exception as e:
+            return json.dumps({"error": f"JWT analysis failure: {str(e)}"})
+
+    @staticmethod
+    def audit_openapi_spec(spec_path: str) -> str:
+        """Audit an OpenAPI/Swagger specification for security gaps."""
+        try:
+            findings = APISecurityEngine().audit_openapi_spec(spec_path)
+            return json.dumps([f.model_dump(mode="json") for f in findings], indent=2)
+        except Exception as e:
+            return json.dumps({"error": f"OpenAPI audit failure: {str(e)}"})
 
     @staticmethod
     def record_finding_with_evidence(
@@ -345,12 +394,13 @@ class TIRToolbox:
 
         nav = get_navigator(package_name)
         evidence = nav.capture_evidence_artifact(check_id=check_id, label=title)
-        
+
         finding_dict = {
             "check_id": check_id,
             "title": title,
             "severity": severity,
-            "status": "Fail",
+            "status": "Needs Review",
+            "validation_status": "Needs Validation",
             "description": description,
             "remediation": remediation,
             "evidence_image": evidence["evidence_image"],

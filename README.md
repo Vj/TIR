@@ -31,29 +31,41 @@ TIR structures the verification lifecycle across 13 dedicated workspaces:
 ```text
 tir/
 ├── app.py                      # Main application entrypoint / CLI runner
+├── aai_agent.py                # Optional evidence-grounded Ollama AI assistant
+├── aai_bridge.py               # Consolidated TIRToolbox interface for AAI
 ├── config/
-│   └── settings.yaml           # Global paths, ADB timeouts, and threshold configs
+│   └── settings.yaml           # Global paths, limits, profiles, and redaction config
 ├── core/
-│   ├── models.py               # Pydantic data schemas (Findings, Severity, Session)
-│   ├── orchestrator.py         # Pipeline execution engine and report dispatcher
-│   └── session.py              # Audit session persistence and state management
+│   ├── config.py               # Settings loader
+│   ├── correlation.py          # Conservative static/runtime correlation
+│   ├── logic_evaluator.py      # Business logic finding recorder
+│   ├── models.py               # Pydantic schemas (Findings, ValidationStatus, Session)
+│   ├── orchestrator.py         # Static pipeline execution engine & report dispatcher
+│   ├── regulatory.py           # RBI/SEBI/NPCI mapping & readiness summary
+│   ├── rule_engine.py          # Declarative YAML rule loader
+│   ├── security.py             # Input validation, path traversal guard, redaction, safe subprocess
+│   ├── session.py              # Audit session persistence & assessment history
+│   ├── standards.py            # OWASP MASVS/MASTG v2 catalog enricher
+│   ├── test_cases.py           # Central test-case library & Automated/Assisted/Manual coverage matrix
+│   └── validation.py           # Finding validation lifecycle state manager
+├── docs/
+│   └── WORKSPACE_MATRIX.md     # 13-workspace feature-wise implementation matrix
 ├── engines/
-│   ├── static/                 # Standalone in-process parsers
-│   │   ├── axml_parser.py      # Binary XML and manifest parsing
-│   │   ├── code_resilience.py  # ELF binary inspector and resilience scanner
-│   │   ├── crypto_auth.py      # DEX bytecode cryptographic & auth audits
-│   │   ├── network_platform.py # Network config parser and WebView auditors
-│   │   ├── privacy.py          # Permissions and analytics telemetry auditor
-│   │   ├── recon.py            # APK identity and secrets scanner
-│   │   └── supply_logging.py   # Dependency inventory, URLs, and logging checks
-│   └── dynamic/
-│       ├── adb_client.py       # Direct ADB socket and command bridge
-│       └── storage_engine.py   # Sandbox puller and database header scanner
+│   ├── api/                    # OpenAPI/Swagger, JWT, GraphQL, CORS, BOLA/BFLA testing
+│   ├── logic/                  # 15 structured business logic workflow templates & evaluator
+│   ├── static/                 # Intake (APK/Split/AAB), Manifest, DEX, ELF, Crypto, Network, Supply Chain
+│   └── dynamic/                # ADB shell checks, runtime inspection, device matrix, Frida, UI exploration
 ├── reporting/
-│   ├── generator.py            # PDF rendering module
+│   ├── exporters.py            # JSON, SARIF 2.1.0, CSV exporters & baseline diffing
+│   ├── generator.py            # Standalone HTML/PDF/JSON/SARIF/CSV report generator
+│   ├── runtime_metadata.py     # ADB installed package metadata collector
 │   └── templates/
-│       └── report_base.html    # Jinja2 executive and technical report template
-└── rules/                      # Declarative YAML rule definitions (Tabs 01–13)
+│       └── report_base.html    # Jinja2 executive, coverage, technical, and remediation template
+├── rules/                      # Declarative YAML rule definitions (Tabs 01–13)
+├── scripts/dynamic/            # Read-only device shell scripts, Frida observers, mitm_export.py
+├── standards/                  # Versioned OWASP & Indian regulatory mobile control catalogs
+└── tests/                      # Automated unit & integration test suite
+```
 
 
 ### Prerequisites
@@ -224,3 +236,31 @@ The call simulation is restricted to emulator serials and sends an emulator-only
 The checked-in `standards/indian_regulatory_mobile_catalog.json` maps rule IDs to source paragraphs and records applicability caveats. The report's Executive Regulatory Readiness Summary uses **Not Run**, **Needs Review**, **Observation**, and **Evidence Collected** states. These are evidence states, not legal compliance determinations.
 
 **Applicability matters:** RBI DPSC 2026 is scoped to the commercial banks defined in those Directions; mobile-app requirements are in paragraph 68. SEBI CSCRF applicability differs by RE category. The NPCI UPI OC-226/2025-26 source concerns optional additional authentication methods and their security validation; it does not establish a blanket Play Store-only rule, mandatory Google SMS Retriever use, or universal call/USB-debug blocking. TIR marks OTP auto-read/sender validation as analyst-defined and leaves statutory mapping empty where the cited text does not directly prescribe that implementation. Organizational governance, operational, API, incident-response, and other non-client controls remain outside these APK/runtime rule checks.
+
+
+## Enterprise Assessment Workflows (SBOM, API, Business Logic, CI/CD & Validation)
+
+See [docs/WORKSPACE_MATRIX.md](docs/WORKSPACE_MATRIX.md) for the complete 13-workspace feature-wise implementation matrix.
+
+```sh
+# 1. Static scan with profile, evidence redaction, CSV/JSON/SARIF/HTML/PDF export, session persistence, and CI exit threshold
+python app.py scan --apk target.apk --profile deep --redact --format html --output report.html --session-out session.json --fail-on high
+
+# 2. Batch CI/CD scan across a directory of APKs
+python app.py batch --dir ./apks --out-dir ./batch_reports --format json --fail-on high
+
+# 3. Generate CycloneDX 1.5 or SPDX 2.3 SBOM
+python app.py sbom --apk target.apk --format cyclonedx --output sbom_cdx.json
+python app.py sbom --apk target.apk --format spdx --output sbom_spdx.json
+
+# 4. Backend API security assessment (OpenAPI/Swagger, JWT, authorized multi-account BOLA/BFLA)
+python app.py api-test --openapi openapi.yaml --config api_test_config.json --output api_report.json --redact
+
+# 5. Structured Business Logic workflow template & evaluation
+python app.py logic-template --output business_logic_workflow.json
+python app.py logic-eval --input business_logic_workflow.json --output business_logic_report.html
+
+# 6. Finding validation status tracking & workspace coverage matrix
+python app.py validate --session session.json --check-id AND-PLAT-08 --status Confirmed --note "Verified via ADB probe"
+python app.py coverage --session session.json --output coverage_matrix.json
+```

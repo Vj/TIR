@@ -3,11 +3,14 @@ import os
 import json
 import datetime
 from typing import List, Dict, Any
-from jinja2 import Environment, FileSystemLoader
+from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from core.models import Finding, CheckStatus, Severity, AuditSession
 from core.standards import enrich_findings
 from core.regulatory import enrich_regulatory_findings, build_regulatory_summary, load_regulatory_catalog
+from core.validation import classify_findings_lifecycle
+from core.test_cases import compute_workspace_coverage_matrix
+from core.security import redact_findings
 from engines.static.recon_engine import ReconEngine
 from engines.static.crypto_auth_engine import CryptoAuthEngine
 from engines.static.network_platform_engine import NetworkPlatformEngine
@@ -21,16 +24,21 @@ from engines.static.obfuscation_engine import ObfuscationEngine
 from engines.static.advanced_threat_engine import AdvancedThreatEngine
 from engines.static.advanced_static_engine import AdvancedStaticEngine
 
-# New extractors
+# New extractors & enhanced static engines
 from engines.static.metadata_extractor import APKMetadataExtractor
 from engines.static.permission_engine import PermissionAnalyzer
 from engines.static.modern_android_engine import ModernAndroidAnalysisEngine
 from engines.static.indian_regulatory_engine import IndianRegulatoryStaticEngine
+from engines.static.intake_engine import IntakeEngine
+from engines.static.manifest_audit_engine import ManifestAuditEngine
+from engines.static.dex_analyzer import DexAnalyzer
+from engines.static.supply_chain_engine import SupplyChainEngine
 
 
 class TIROrchestrator:
-    def __init__(self, apk_path: str, template_dir: str = None):
+    def __init__(self, apk_path: str, template_dir: str = None, profile: str = "standard"):
         self.apk_path = apk_path
+        self.profile = profile
         
         # Resolve absolute template path relative to project root
         if template_dir is None:
@@ -39,7 +47,10 @@ class TIROrchestrator:
         else:
             self.template_dir = template_dir
 
-        self.env = Environment(loader=FileSystemLoader(self.template_dir))
+        self.env = Environment(
+            loader=FileSystemLoader(self.template_dir),
+            autoescape=select_autoescape(["html", "xml"]),
+        )
         
         # Initialize native static engines
         self.recon = ReconEngine(apk_path)
@@ -63,12 +74,16 @@ class TIROrchestrator:
             declared_permissions=self.metadata.get("permissions", [])
         )
 
-        # Extended metadata & permission extractors
+        # Extended metadata, permission, manifest, DEX, and supply-chain analyzers
         self.meta_extractor = APKMetadataExtractor(apk_path)
         self.perm_analyzer = PermissionAnalyzer(manifest_str)
         self.modern_android = ModernAndroidAnalysisEngine(apk_path)
         self.indian_regulatory = IndianRegulatoryStaticEngine(apk_path)
+        self.manifest_audit = ManifestAuditEngine(apk_path, manifest_str)
+        self.dex_analyzer = DexAnalyzer(apk_path)
+        self.supply_chain = SupplyChainEngine(apk_path)
         self.dynamic_targets: Dict[str, Any] = {}
+        self.intake_inventory: Dict[str, Any] = {}
 
     @staticmethod
     def deduplicate_findings(findings: List[Finding]) -> List[Finding]:
@@ -212,9 +227,24 @@ class TIROrchestrator:
         findings.extend(modern_findings)
         findings.extend(self.indian_regulatory.audit())
 
-        # Attach versioned OWASP mappings where the rule catalog has an exact entry.
+        # Expanded manifest, DEX, supply-chain CVE/tracker, and intake inventory checks
+        findings.extend(self.manifest_audit.audit())
+        if self.profile != "quick":
+            findings.extend(self.dex_analyzer.audit())
+        findings.extend(self.supply_chain.audit())
+
+        self.intake_inventory = IntakeEngine.build_attack_surface_inventory(
+            self.apk_path,
+            manifest_str,
+            self.metadata,
+            self.dynamic_targets,
+        )
+        findings.extend(IntakeEngine.audit_intake_findings(self.intake_inventory))
+
+        # Attach versioned OWASP & regulatory mappings, then classify validation lifecycle conservatively.
         findings = enrich_findings(findings)
         findings = enrich_regulatory_findings(findings)
+        findings = classify_findings_lifecycle(findings)
 
         # Filter duplicates before returning.
         return self.deduplicate_findings(findings)
@@ -228,12 +258,14 @@ class TIROrchestrator:
             stream.write("\n")
         return output_path
 
-    def generate_pdf_report(self, session: AuditSession, output_pdf_path: str):
+    def generate_pdf_report(self, session: AuditSession, output_pdf_path: str, redact: bool = False):
         """Populates APK metadata, certificate info, permissions, and renders to PDF/HTML."""
         template = self.env.get_template("report_base.html")
 
-        # 1. Deduplicate session findings
+        # 1. Deduplicate session findings and optionally redact sensitive evidence
         session.findings = self.deduplicate_findings(session.findings)
+        if redact:
+            session.findings = redact_findings(session.findings)
 
         # 2. Extract and attach application metadata & certificate details
         meta_info = self.meta_extractor.extract_metadata()
@@ -241,18 +273,31 @@ class TIROrchestrator:
 
         session.file_size = meta_info.get("file_size_human")
         session.sha256 = meta_info.get("sha256")
+        session.sha512 = meta_info.get("sha512")
+        session.signing_schemes = meta_info.get("signing_schemes", [])
         session.target_sdk = str(self.metadata.get("target_sdk", "N/A"))
         session.min_sdk = str(self.metadata.get("min_sdk", "N/A"))
         session.version_code = str(self.metadata.get("version_code", "1"))
         session.cert_status = cert_info.get("status", "Unverified")
         session.cert_fingerprint = cert_info.get("fingerprint_sha256", "N/A")
+        session.cert_subject = cert_info.get("subject", "N/A")
         session.cert_issuer = cert_info.get("issuer", "N/A")
+        session.cert_valid_from = cert_info.get("valid_from", "N/A")
+        session.cert_valid_to = cert_info.get("valid_to", "N/A")
+        session.debuggable = bool(self.manifest_flags.get("debuggable"))
+        if self.intake_inventory:
+            session.app_name = self.intake_inventory.get("app_name")
+            session.exported_components = self.intake_inventory.get("exported_components", {})
+            session.deep_links = self.intake_inventory.get("deep_links", [])
+            session.native_libraries = self.intake_inventory.get("native_libraries", [])
+            session.embedded_sdks = self.intake_inventory.get("embedded_sdks", [])
+            session.network_security_configs = self.intake_inventory.get("network_security_configs", [])
 
         # 3. Extract and attach permissions inventory
         session.permissions = self.perm_analyzer.analyze_permissions()
 
-        # 4. Compute accurate severity metrics across all active findings
-        counts = {"Total": len(session.findings),"Fail": 0,"Needs_Review": 0,"Pass": 0,"Critical": 0, "High": 0, "Medium": 0, "Low": 0, "Informational": 0}
+        # 4. Compute accurate severity & validation metrics across all active findings
+        counts = {"Total": len(session.findings), "Fail": 0, "Needs_Review": 0, "Pass": 0, "Critical": 0, "High": 0, "Medium": 0, "Low": 0, "Informational": 0}
         for f in session.findings:
             if f.status == CheckStatus.FAIL:
                 counts["Fail"] += 1
@@ -262,7 +307,13 @@ class TIROrchestrator:
                 counts[f.severity.value] = counts.get(f.severity.value, 0) + 1
             elif f.status == CheckStatus.PASS:
                 counts["Pass"] += 1
-  
+
+        coverage_matrix = compute_workspace_coverage_matrix(session.findings)
+        session.coverage_summary = {
+            "workspaces": coverage_matrix,
+            "confirmed": sum(1 for f in session.findings if getattr(f.validation_status, "value", str(f.validation_status)) == "Confirmed"),
+            "unvalidated": sum(1 for f in session.findings if getattr(f.validation_status, "value", str(f.validation_status)) != "Confirmed"),
+        }
 
         # Compute Prioritized Remediation Roadmap
         roadmap = {
@@ -275,9 +326,10 @@ class TIROrchestrator:
             session=session,
             counts=counts,
             roadmap=roadmap,
+            coverage_matrix=coverage_matrix,
             regulatory_summary=build_regulatory_summary(session.findings),
             regulatory_disclaimer=load_regulatory_catalog().get("disclaimer"),
-            tool_version="TIR Auditor v2.4-enterprise",
+            tool_version=session.tool_version,
             date=datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         )
         
