@@ -1,4 +1,4 @@
-# TIR (Test, Inspection & Reporting)
+# TIR (Test, Inspection & Reporting) – Version 1.0.0
 
 TIR is an autonomous, standalone security verification and audit orchestration tool designed for Android mobile applications. Built around the OWASP Mobile Application Security Verification Standard (MASVS), TIR executes static analysis, orchestrates dynamic device inspections over ADB, and compiles audit deliverables via WeasyPrint without relying on external decompilation servers or cloud plugins.
 
@@ -101,20 +101,23 @@ pip install -r requirements.txt
 
 
 ### Usage
+0. Version Verification
+```sh
+python app.py --version
+# Expected: TIR – Test, Inspection & Reporting – Version 1.0.0
+```
+
 1. Automated Static Verification
 Run static analysis across an APK archive and export a WeasyPrint PDF report:
 
-python -X dev app.py scan --apk "C:\Users\ADMIN\Downloads\InsecureBankv2.apk" --output report.pdf
+```sh
+python app.py scan --apk samples/InsecureBankv2.apk --output report.pdf
 python app.py dynamic --package jakhar.aseem.diva --duration 20 --output dynamic_report.html
-Invoke-Item .\dynamic_report.html 
 
-
-python aai_agent.py "C:\1\research-tools\SISAL\samples\DivaApplication.apk" llama3.1:8b
-python aai_agent.py "C:\1\research-tools\SISAL\samples\DivaApplication.apk" llama3.1:8b --interactive 
- (enter - [exit] to end interactive session)
-python aai_agent.py "C:\1\research-tools\SISAL\samples\DivaApplication.apk" llama3.1:8b --output unified_audit_report.html
-InsecureBankv2.apk
-python aai_agent.py "C:\Users\ADMIN\Downloads\InsecureBankv2.apk" llama3.1:8b --output unified_audit_report.html
+# Optional AI-assisted evidence synthesis (Ollama)
+python aai_agent.py samples/DivaApplication.apk llama3.1:8b --output combined_report.html
+python aai_agent.py samples/DivaApplication.apk llama3.1:8b --interactive
+```
 
 2. Dynamic Sandbox Auditing
 Connect an Android test device with USB debugging enabled, then execute the dynamic storage checks:

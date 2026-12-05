@@ -24,24 +24,43 @@ class AdvancedNetworkEngine:
                     continue
 
                 # 1. Check for User-Installed Trust Anchors (<certificates src="user" />)
+                debug_anchors = {
+                    ta
+                    for dbg in root.findall(".//debug-overrides")
+                    for ta in dbg.findall(".//trust-anchors")
+                }
                 for trust_anchors in root.iter("trust-anchors"):
+                    in_debug_overrides = trust_anchors in debug_anchors
                     for cert in trust_anchors.findall("certificates"):
                         src = cert.attrib.get("src", "").lower()
                         if src == "user":
-                            findings.append(Finding(
-                                check_id="AND-NETW-06",
-                                title="User-Installed CA Certificates Trusted in Network Config",
-                                category="MASVS-NETWORK",
-                                tab_index=5,
-                                severity=Severity.HIGH,
-                                status=CheckStatus.FAIL,
-                                description=(
-                                    "The network security configuration explicitly trusts user-installed CA certificates. "
-                                    "This enables HTTPS interception on production builds without requiring root privileges."
-                                ),
-                                evidence=f"File: {cfg_path}\nConfiguration: <certificates src=\"user\" />",
-                                remediation="Restrict <certificates src=\"user\" /> to <debug-overrides> so it is only active during debug testing."
-                            ))
+                            if in_debug_overrides:
+                                findings.append(Finding(
+                                    check_id="AND-NETW-06",
+                                    title="User CA Trust Anchor Configured Under <debug-overrides>",
+                                    category="MASVS-NETWORK",
+                                    tab_index=5,
+                                    severity=Severity.LOW,
+                                    status=CheckStatus.NEEDS_REVIEW,
+                                    description="User-installed CAs are permitted under <debug-overrides> (active only when android:debuggable='true').",
+                                    evidence=f"File: {cfg_path}\nConfiguration: <debug-overrides>...<certificates src=\"user\" />",
+                                    remediation="Confirm production builds set android:debuggable='false' so <debug-overrides> remains inactive."
+                                ))
+                            else:
+                                findings.append(Finding(
+                                    check_id="AND-NETW-06",
+                                    title="User-Installed CA Certificates Trusted in Network Config",
+                                    category="MASVS-NETWORK",
+                                    tab_index=5,
+                                    severity=Severity.HIGH,
+                                    status=CheckStatus.FAIL,
+                                    description=(
+                                        "The network security configuration explicitly trusts user-installed CA certificates. "
+                                        "This enables HTTPS interception on production builds without requiring root privileges."
+                                    ),
+                                    evidence=f"File: {cfg_path}\nConfiguration: <certificates src=\"user\" />",
+                                    remediation="Restrict <certificates src=\"user\" /> to <debug-overrides> so it is only active during debug testing."
+                                ))
 
                 # 2. Check for Domain-Specific Cleartext Traffic
                 for domain_config in root.iter("domain-config"):
@@ -91,6 +110,21 @@ class AdvancedNetworkEngine:
                             description="The pin-set does not declare an expiration date. An unexpected certificate revocation may break connectivity.",
                             evidence=f"File: {cfg_path}\nPin set detected without 'expiration' attribute.",
                             remediation="Include an expiration='YYYY-MM-DD' attribute on <pin-set> to provide a fallback window during renewals."
+                        ))
+
+                    # 3b. Check for backup pin presence
+                    pins = pin_set.findall("pin")
+                    if len(pins) < 2:
+                        findings.append(Finding(
+                            check_id="AND-NETW-03",
+                            title="Certificate Pinning Missing Backup Pin",
+                            category="MASVS-NETWORK",
+                            tab_index=5,
+                            severity=Severity.MEDIUM,
+                            status=CheckStatus.NEEDS_REVIEW,
+                            description=f"<pin-set> declares {len(pins)} <pin> entry; at least one backup pin is recommended to prevent app lockout during key rotation.",
+                            evidence=f"File: {cfg_path}\nPin count: {len(pins)}",
+                            remediation="Include at least one valid backup SPKI SHA-256 pin inside <pin-set>."
                         ))
 
         return findings

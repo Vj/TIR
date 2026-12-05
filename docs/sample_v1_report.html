@@ -1,0 +1,646 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TIR Mobile Security Verification Report</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --card-bg: #ffffff;
+      --text: #1e293b;
+      --border: #e2e8f0;
+      --crit: #dc2626;
+      --high: #ea580c;
+      --med: #d97706;
+      --low: #ca8a04;
+      --info: #2563eb;
+      --pass: #16a34a;
+    }
+    
+    @media print {
+      body { background-color: #fff; padding: 0; font-size: 11pt; }
+      .container { max-width: 100%; }
+      .filter-controls, .metrics-bar { display: none !important; }
+      .finding-card { page-break-inside: avoid; border: 1px solid #cbd5e1; margin-bottom: 14pt; }
+      .tab-section { border: none; margin-bottom: 16pt; }
+      .tab-header { background: #f1f5f9; font-size: 13pt; }
+      .page-break { page-break-before: always; }
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background-color: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      margin: 0;
+      padding: 24px;
+    }
+    .container { max-width: 1100px; margin: 0 auto; }
+    .header {
+      background: var(--card-bg);
+      padding: 24px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      margin-bottom: 24px;
+    }
+    h1 { margin: 0 0 8px 0; font-size: 24px; color: #0f172a; }
+    .meta-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-top: 16px; font-size: 13px; }
+    .meta-item { background: #f1f5f9; padding: 10px 12px; border-radius: 4px; border: 1px solid #e2e8f0; }
+    
+    .metrics-bar { display: flex; gap: 12px; margin-bottom: 24px; flex-wrap: wrap; }
+    .metric-card {
+      flex: 1;
+      min-width: 140px;
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      padding: 16px;
+      border-radius: 8px;
+      text-align: center;
+      cursor: pointer;
+      transition: transform 0.1s ease;
+    }
+    .metric-card:hover { transform: translateY(-2px); }
+    .metric-count { font-size: 24px; font-weight: bold; }
+    
+    .tab-section {
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      margin-bottom: 16px;
+      overflow: hidden;
+    }
+    .tab-header {
+      padding: 14px 20px;
+      background: #f8fafc;
+      border-bottom: 1px solid var(--border);
+      font-weight: 600;
+      display: flex;
+      justify-content: space-between;
+      cursor: pointer;
+    }
+    .tab-content { padding: 16px; display: block; }
+    
+    .finding-card {
+      border: 1px solid var(--border);
+      border-left-width: 4px;
+      border-radius: 6px;
+      padding: 14px;
+      margin-bottom: 12px;
+      background: #fff;
+    }
+    .finding-card.Critical { border-left-color: var(--crit); }
+    .finding-card.High { border-left-color: var(--high); }
+    .finding-card.Medium { border-left-color: var(--med); }
+    .finding-card.Low { border-left-color: var(--low); }
+    .finding-card.Informational { border-left-color: var(--info); }
+    
+    .finding-title { font-weight: 600; font-size: 15px; margin-bottom: 6px; display: flex; justify-content: space-between; }
+    .badge { padding: 2px 8px; border-radius: 4px; font-size: 11px; font-weight: 600; color: #fff; }
+    .badge.Critical { background-color: var(--crit); }
+    .badge.High { background-color: var(--high); }
+    .badge.Medium { background-color: var(--med); }
+    .badge.Low { background-color: var(--low); }
+    .badge.Informational { background-color: var(--info); }
+    .badge.Pass { background-color: var(--pass); }
+    .badge.Fail { background-color: var(--crit); }
+    .badge.Needs-Review { background-color: var(--med); }
+
+    pre.evidence-box {
+      background: #0f172a;
+      color: #f8fafc;
+      padding: 10px;
+      border-radius: 4px;
+      font-size: 12px;
+      overflow-x: auto;
+      white-space: pre-wrap;
+    }
+    .remediation-box {
+      background: #f0fdf4;
+      border-left: 3px solid var(--pass);
+      padding: 8px 12px;
+      font-size: 13px;
+      color: #166534;
+      margin-top: 8px;
+    }
+    .repro-box {
+      background: #1e1e1e;
+      color: #d4d4d4;
+      padding: 10px;
+      border-radius: 4px;
+      margin: 8px 0;
+      font-size: 12px;
+    }
+    .evidence-preview img {
+      max-width: 320px;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      margin-top: 6px;
+      display: block;
+    }
+    .filter-controls { margin-bottom: 16px; display: flex; gap: 8px; }
+    .filter-btn {
+      padding: 6px 14px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      background: white;
+      cursor: pointer;
+      font-size: 13px;
+    }
+    .filter-btn.active { background: #0f172a; color: white; }
+
+    table.perm-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    table.perm-table th { background: #f1f5f9; text-align: left; padding: 10px; border-bottom: 2px solid var(--border); }
+    table.perm-table td { padding: 9px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+
+    @media (max-width: 640px) {
+      body { padding: 12px; }
+      .header { padding: 16px; }
+      .finding-title { flex-direction: column; gap: 6px; }
+      .finding-title > span:last-child { display: flex; flex-wrap: wrap; gap: 4px; }
+      .filter-controls { flex-wrap: wrap; }
+      table.perm-table { display: block; overflow-x: auto; white-space: nowrap; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- Header -->
+    <div class="header">
+      <div style="display: flex; justify-content: space-between; align-items: flex-start;">
+        <div>
+          <h1>TIR Mobile Application Security Audit</h1>
+          <div style="color: #64748b; font-size: 13px;">Enterprise OWASP MASVS & MASTG Compliance Verification</div>
+        </div>
+        <div style="text-align: right; font-size: 12px; color: #475569;">
+          <strong>Auditor Engine:</strong> TIR Auditor v1.0.0<br>
+          <strong>Standard:</strong> OWASP MASVS v2.0
+        </div>
+      </div>
+      
+      <div class="meta-grid">
+        <div class="meta-item"><strong>Application / Package:</strong> Demo App (com.example.demo)</div>
+        <div class="meta-item"><strong>Version / Type:</strong> 1.0 (Code: 1) · APK</div>
+        <div class="meta-item"><strong>Target / Min SDK:</strong> N/A / N/A · <strong>Debuggable:</strong> N/A</div>
+        <div class="meta-item"><strong>File Size:</strong> None</div>
+        <div class="meta-item"><strong>SHA-256 Hash:</strong> <code style="font-size: 11px; word-break: break-all;">aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</code></div>
+        <div class="meta-item"><strong>SHA-512 Hash:</strong> <code style="font-size: 11px; word-break: break-all;">bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb...</code></div>
+        <div class="meta-item"><strong>Signing Cert & Schemes:</strong> Unverified (v2, v3)</div>
+        <div class="meta-item"><strong>Cert Fingerprint:</strong> <code style="font-size: 11px; word-break: break-all;">N/A</code></div>
+        <div class="meta-item"><strong>Assessment Date / Status:</strong> 2026-12-05 19:17:57 · v1.0.0 (completed)</div>
+      </div>
+    </div>
+
+    <!-- Executive Metrics Bar -->
+    <div class="metrics-bar">
+      <div class="metric-card" onclick="applyFindingFilter('status', 'ALL', document.querySelector('[data-filter-type=\"status\"][data-filter-value=\"ALL\"]'))">
+        <div class="metric-count" style="color: #0f172a;">1</div>
+        <div style="font-size: 12px; color: #64748b;">Evaluated Controls</div>
+      </div>
+      <div class="metric-card" onclick="applyFindingFilter('status', 'Fail', document.querySelector('[data-filter-type=\"status\"][data-filter-value=\"Fail\"]'))">
+        <div class="metric-count" style="color: var(--crit);">1</div>
+        <div style="font-size: 12px; color: #64748b;">Failed Checks</div>
+      </div>
+      <div class="metric-card" onclick="applyFindingFilter('status', 'Needs Review', document.querySelector('[data-filter-type=\"status\"][data-filter-value=\"Needs Review\"]'))">
+        <div class="metric-count" style="color: var(--med);">0</div>
+        <div style="font-size: 12px; color: #64748b;">Needs Review</div>
+      </div>
+      <div class="metric-card" onclick="applyFindingFilter('status', 'Pass', document.querySelector('[data-filter-type=\"status\"][data-filter-value=\"Pass\"]'))">
+        <div class="metric-count" style="color: var(--pass);">0</div>
+        <div style="font-size: 12px; color: #64748b;">Passed Controls</div>
+      </div>
+      <div class="metric-card" onclick="applyFindingFilter('severity', 'High', null)">
+        <div class="metric-count" style="color: var(--high);">1</div>
+        <div style="font-size: 12px; color: #64748b;">High Severity</div>
+      </div>
+      <div class="metric-card" onclick="applyFindingFilter('severity', 'Medium', null)">
+        <div class="metric-count" style="color: var(--med);">0</div>
+        <div style="font-size: 12px; color: #64748b;">Medium Severity</div>
+      </div>
+    </div>
+
+    
+    <div class="tab-section">
+      <div class="tab-header" onclick="toggleAccordion(this)">
+        <span>Management Dashboard &amp; Workspace Automation Coverage Matrix</span>
+        <span>▼</span>
+      </div>
+      <div class="tab-content">
+        <p style="font-size:12px;color:#64748b;margin-top:0;">
+          Each workspace separates <strong>Automated</strong> (tool-executed without analyst intervention),
+          <strong>Assisted</strong> (evidence collected; human validation required), and
+          <strong>Manual</strong> (requires analyst testing/judgment) checks.
+        </p>
+        <table class="perm-table">
+          <thead>
+            <tr>
+              <th>Workspace</th>
+              <th>MASVS</th>
+              <th>Automated</th>
+              <th>Assisted</th>
+              <th>Manual</th>
+              <th>Findings (Fail / Review / Pass)</th>
+            </tr>
+          </thead>
+          <tbody>
+            
+            <tr>
+              <td><strong>01. Information Gathering and Static Setup</strong></td>
+              <td><code>MASVS-GENERAL</code></td>
+              <td>0/7 (0 items)</td>
+              <td>0/0 (0 items)</td>
+              <td>0/0 (0 items)</td>
+              <td>0 / 0 / 0</td>
+            </tr>
+            
+            <tr>
+              <td><strong>02. MASVS-Storage</strong></td>
+              <td><code>MASVS-STORAGE</code></td>
+              <td>0/6 (0 items)</td>
+              <td>0/1 (0 items)</td>
+              <td>0/0 (0 items)</td>
+              <td>0 / 0 / 0</td>
+            </tr>
+            
+            <tr>
+              <td><strong>03. MASVS-Crypto</strong></td>
+              <td><code>MASVS-CRYPTO</code></td>
+              <td>2/6 (1 items)</td>
+              <td>0/0 (0 items)</td>
+              <td>0/0 (0 items)</td>
+              <td>1 / 0 / 0</td>
+            </tr>
+            
+            <tr>
+              <td><strong>04. MASVS-Auth</strong></td>
+              <td><code>MASVS-AUTH</code></td>
+              <td>0/3 (0 items)</td>
+              <td>0/1 (0 items)</td>
+              <td>0/4 (0 items)</td>
+              <td>0 / 0 / 0</td>
+            </tr>
+            
+            <tr>
+              <td><strong>05. MASVS-Network</strong></td>
+              <td><code>MASVS-NETWORK</code></td>
+              <td>0/4 (0 items)</td>
+              <td>0/1 (0 items)</td>
+              <td>0/1 (0 items)</td>
+              <td>0 / 0 / 0</td>
+            </tr>
+            
+            <tr>
+              <td><strong>06. MASVS-Platform</strong></td>
+              <td><code>MASVS-PLATFORM</code></td>
+              <td>0/7 (0 items)</td>
+              <td>0/0 (0 items)</td>
+              <td>0/1 (0 items)</td>
+              <td>0 / 0 / 0</td>
+            </tr>
+            
+            <tr>
+              <td><strong>07. MASVS-Code</strong></td>
+              <td><code>MASVS-CODE</code></td>
+              <td>0/6 (0 items)</td>
+              <td>0/0 (0 items)</td>
+              <td>0/0 (0 items)</td>
+              <td>0 / 0 / 0</td>
+            </tr>
+            
+            <tr>
+              <td><strong>08. MASVS-Resilience</strong></td>
+              <td><code>MASVS-RESILIENCE</code></td>
+              <td>0/5 (0 items)</td>
+              <td>0/1 (0 items)</td>
+              <td>0/0 (0 items)</td>
+              <td>0 / 0 / 0</td>
+            </tr>
+            
+            <tr>
+              <td><strong>09. MASVS-Privacy</strong></td>
+              <td><code>MASVS-PRIVACY</code></td>
+              <td>0/4 (0 items)</td>
+              <td>0/1 (0 items)</td>
+              <td>0/0 (0 items)</td>
+              <td>0 / 0 / 0</td>
+            </tr>
+            
+            <tr>
+              <td><strong>10. Business Logic Testing</strong></td>
+              <td><code>MASVS-BUSINESS-LOGIC</code></td>
+              <td>0/0 (0 items)</td>
+              <td>0/0 (0 items)</td>
+              <td>0/6 (0 items)</td>
+              <td>0 / 0 / 0</td>
+            </tr>
+            
+            <tr>
+              <td><strong>11. Backend API and Server-side Testing</strong></td>
+              <td><code>MASVS-API</code></td>
+              <td>0/2 (0 items)</td>
+              <td>0/1 (0 items)</td>
+              <td>0/3 (0 items)</td>
+              <td>0 / 0 / 0</td>
+            </tr>
+            
+            <tr>
+              <td><strong>12. Supply Chain and Third-party SDKs</strong></td>
+              <td><code>MASVS-SUPPLY-CHAIN</code></td>
+              <td>0/6 (0 items)</td>
+              <td>0/0 (0 items)</td>
+              <td>0/0 (0 items)</td>
+              <td>0 / 0 / 0</td>
+            </tr>
+            
+            <tr>
+              <td><strong>13. Logging, Crash Reporting and Alerting</strong></td>
+              <td><code>MASVS-LOGGING</code></td>
+              <td>0/3 (0 items)</td>
+              <td>0/0 (0 items)</td>
+              <td>0/2 (0 items)</td>
+              <td>0 / 0 / 0</td>
+            </tr>
+            
+          </tbody>
+        </table>
+      </div>
+    </div>
+    
+
+    
+
+    
+
+    
+    <div class="tab-section">
+      <div class="tab-header" onclick="toggleAccordion(this)"><span>Executive Regulatory Readiness Summary</span><span>▼</span></div>
+      <div class="tab-content">
+        <p style="font-size:12px;color:#64748b;">Technical evidence mapping only. Does not determine legal applicability or certify compliance. Regulatory applicability depends on entity category, product, control objective, compensating controls, and current circulars; obtain compliance/legal review.</p>
+        <table class="perm-table"><thead><tr><th>Rule</th><th>Mapped references</th><th>Evidence state</th><th>Scope and limitation</th></tr></thead><tbody>
+        
+          <tr><td><strong>STA-REG-01</strong><br>Device and SIM binding indicators</td>
+          <td><span class="badge">RBI-DPSC-2026-P68(6)</span> <span class="badge">SEBI-CSCRF-2024-MOBILE(m)</span> <span class="badge">NPCI-UPI-OC-226-2025-SECURITY-VALIDATION</span> </td>
+          <td><strong>Not Run</strong><br>0 finding(s)</td>
+          <td>Static API markers cannot prove that the backend binds device, SIM, and service identity or that binding is enforced.</td></tr>
+        
+          <tr><td><strong>STA-REG-02</strong><br>Remote access and screen-sharing indicators</td>
+          <td><span class="badge">RBI-DPSC-2026-P68(2)(iv)</span> <span class="badge">SEBI-CSCRF-2024-MOBILE(e,h)</span> </td>
+          <td><strong>Not Run</strong><br>0 finding(s)</td>
+          <td>Package names, queries, and APIs are indicators only; app inventory can be obfuscated or dynamically resolved.</td></tr>
+        
+          <tr><td><strong>STA-REG-03</strong><br>Active voice call detection indicators</td>
+          <td><span class="badge">SEBI-CSCRF-2024-MOBILE(h)</span> </td>
+          <td><strong>Not Run</strong><br>0 finding(s)</td>
+          <td>Call-state API usage does not prove user warning or transaction blocking; verify at runtime on an authorized test system.</td></tr>
+        
+          <tr><td><strong>STA-REG-04</strong><br>Developer options and installer integrity indicators</td>
+          <td><span class="badge">SEBI-CSCRF-2024-MOBILE(c)</span> <span class="badge">RBI-DPSC-2026-P68(2)(i)</span> </td>
+          <td><strong>Not Run</strong><br>0 finding(s)</td>
+          <td>Installer-source allow-listing is a recommended validation target, not a blanket Play Store-only mandate in the cited texts.</td></tr>
+        
+          <tr><td><strong>STA-REG-05</strong><br>OTP retrieval and sender validation indicators</td>
+          <td><span class="badge">No direct statutory mapping</span></td>
+          <td><strong>Not Run</strong><br>0 finding(s)</td>
+          <td>Heuristic rule only. The reviewed RBI/NPCI/SEBI sources do not prescribe Google SMS Retriever use or a specific sender-ID regex.</td></tr>
+        
+          <tr><td><strong>STA-REG-06</strong><br>Obfuscation and runtime integrity indicators</td>
+          <td><span class="badge">RBI-DPSC-2026-P68(2)(ix)</span> <span class="badge">SEBI-CSCRF-2024-MOBILE(f,g)</span> </td>
+          <td><strong>Not Run</strong><br>0 finding(s)</td>
+          <td>Presence of symbols or signature APIs is not proof that integrity validation is correctly enforced.</td></tr>
+        
+          <tr><td><strong>DYN-REG-01</strong><br>Developer options and USB debugging response</td>
+          <td><span class="badge">SEBI-CSCRF-2024-MOBILE(c)</span> <span class="badge">RBI-DPSC-2026-P68(2)(i)</span> </td>
+          <td><strong>Not Run</strong><br>0 finding(s)</td>
+          <td>TIR observes current device settings and app UI; checks cannot guarantee behavior on every sensitive transaction screen.</td></tr>
+        
+          <tr><td><strong>DYN-REG-02</strong><br>Active call response</td>
+          <td><span class="badge">SEBI-CSCRF-2024-MOBILE(h)</span> </td>
+          <td><strong>Not Run</strong><br>0 finding(s)</td>
+          <td>Emulator-only call simulation. No real phone call is initiated.</td></tr>
+        
+          <tr><td><strong>DYN-REG-03</strong><br>Remote access and virtual display indicators</td>
+          <td><span class="badge">RBI-DPSC-2026-P68(2)(iv)</span> <span class="badge">SEBI-CSCRF-2024-MOBILE(e,h)</span> </td>
+          <td><strong>Not Run</strong><br>0 finding(s)</td>
+          <td>Read-only inventory/state inspection; no RAT package is installed and no display setting is changed.</td></tr>
+        
+          <tr><td><strong>DYN-REG-04</strong><br>Proxy, VPN, and TLS observation</td>
+          <td><span class="badge">RBI-DPSC-2026-P68(9)</span> <span class="badge">SEBI-CSCRF-2024-MOBILE(d)</span> </td>
+          <td><strong>Not Run</strong><br>0 finding(s)</td>
+          <td>TIR observes existing network state and available capture; it does not set proxy/VPN/CA state or bypass pinning.</td></tr>
+        
+          <tr><td><strong>DYN-REG-05</strong><br>Installer source and secure install evidence</td>
+          <td><span class="badge">RBI-DPSC-2026-P68(2)(ii)</span> <span class="badge">SEBI-CSCRF-2024-MOBILE(e)</span> </td>
+          <td><strong>Not Run</strong><br>0 finding(s)</td>
+          <td>Reports the installed package source only. TIR does not uninstall/reinstall or assume a single official installer.</td></tr>
+        
+        </tbody></table>
+        <p style="font-size:11px;color:#64748b;">“Evidence Collected” means a test produced evidence, not that the control is legally compliant. “Not Run” means no corresponding runtime evidence was collected.</p>
+      </div>
+    </div>
+    
+
+    <!-- Prioritized Remediation Roadmap -->
+    
+    <div class="tab-section">
+      <div class="tab-header" onclick="toggleAccordion(this)">
+        <span>Prioritized Remediation Roadmap (Action Plan)</span>
+        <span>▼</span>
+      </div>
+      <div class="tab-content" style="font-size: 13px;">
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px;">
+          <!-- Phase 1 -->
+          <div style="background: #fef2f2; border: 1px solid #fecaca; border-radius: 6px; padding: 12px;">
+            <div style="font-weight: 700; color: #991b1b; margin-bottom: 8px;">Phase 1: Immediate Triage (Critical & High)</div>
+            
+              <ul style="padding-left: 18px; margin: 0;">
+                
+                <li style="margin-bottom: 6px;">
+                  <strong>[AND-CRYP-01]</strong> Insecure Cipher Transformation (AES/ECB)
+                </li>
+                
+              </ul>
+            
+          </div>
+
+          <!-- Phase 2 -->
+          <div style="background: #fffbeb; border: 1px solid #fde68a; border-radius: 6px; padding: 12px;">
+            <div style="font-weight: 700; color: #92400e; margin-bottom: 8px;">Phase 2: Next Release Cycle (Medium)</div>
+            
+              <div style="color: #64748b;">No medium-severity blockers identified.</div>
+            
+          </div>
+
+          <!-- Phase 3 -->
+          <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 12px;">
+            <div style="font-weight: 700; color: #334155; margin-bottom: 8px;">Phase 3: Architectural Hardening & Verification</div>
+            
+              <div style="color: #64748b;">All architecture and manual checks clear.</div>
+            
+          </div>
+        </div>
+      </div>
+    </div>
+    
+
+    <!-- Permissions Inventory Table -->
+    
+
+    <!-- Filter Buttons -->
+    <div class="filter-controls">
+      <button class="filter-btn active" data-filter-type="status" data-filter-value="ALL" onclick="applyFindingFilter('status', 'ALL', this)">All Results</button>
+      <button class="filter-btn" data-filter-type="status" data-filter-value="Fail" onclick="applyFindingFilter('status', 'Fail', this)">Failures Only</button>
+      <button class="filter-btn" data-filter-type="status" data-filter-value="Needs Review" onclick="applyFindingFilter('status', 'Needs Review', this)">Needs Review</button>
+      <button class="filter-btn" data-filter-type="status" data-filter-value="Pass" onclick="applyFindingFilter('status', 'Pass', this)">Passed Checks</button>
+    </div>
+
+    <!-- Grouped Categories & Detailed Cards -->
+    
+    
+    <div class="tab-section">
+      <div class="tab-header" onclick="toggleAccordion(this)">
+        <span>MASVS-CRYPTO (1 items)</span>
+        <span>▼</span>
+      </div>
+      <div class="tab-content">
+        
+        <div class="finding-card High" data-severity="High" data-status="Fail">
+          <div class="finding-title">
+            <span>[AND-CRYP-01] Insecure Cipher Transformation (AES/ECB)</span>
+            <span>
+              <span class="badge" style="background-color: #475569; font-weight: 500;">
+                AnalysisType.STATIC
+              </span>
+              <span class="badge Fail">Fail</span>
+              <span class="badge High">High</span>
+              <span class="badge" style="background:#334155;">Automated</span>
+              <span class="badge" style="background:#475569;">Detected</span>
+              <span class="badge">Verification: STATIC_ONLY</span>
+              <span class="badge">Confidence: 50%</span>
+            </span>
+          </div>
+
+          <!-- Metadata Tags -->
+          <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; font-size: 11px;">
+            
+            <span style="background: #e2e8f0; color: #334155; padding: 2px 6px; border-radius: 3px;">
+              <strong>Target:</strong> <code>com.example.demo.CryptoHelper</code>
+            </span>
+            
+            
+            <span style="background: #e2e8f0; color: #334155; padding: 2px 6px; border-radius: 3px;">
+              <strong>File:</strong> <code>classes.dex</code>
+            </span>
+            
+            
+            <span style="background: #e2e8f0; color: #334155; padding: 2px 6px; border-radius: 3px;">
+              <strong>Class/Method:</strong> <code>com.example.demo.CryptoHelper#encryptToken</code>
+            </span>
+            
+
+            
+            <span style="background: #fee2e2; color: #991b1b; padding: 2px 6px; border-radius: 3px;">
+              <strong>CWE:</strong> CWE-327
+            </span>
+            
+
+            
+            <span style="background: #e0e7ff; color: #3730a3; padding: 2px 6px; border-radius: 3px;">
+              <strong>OWASP:</strong> MASVS-CRYPTO-1
+            </span>
+            
+            
+            
+            
+            
+          </div>
+
+          <p style="font-size: 13px; margin: 4px 0 8px 0;">Electronic Codebook (ECB) mode detected in Cipher.getInstance().</p>
+
+          
+
+          
+
+          
+          <pre class="evidence-box">File: classes.dex | Class: com.example.demo.CryptoHelper | Method: encryptToken</pre>
+          
+
+          
+          <div class="remediation-box">
+            <strong>Remediation:</strong> Replace AES/ECB with AES/GCM/NoPadding using a random 12-byte IV.
+            
+            <pre class="evidence-box" style="margin-top:6px;">Cipher cipher = Cipher.getInstance(&#34;AES/GCM/NoPadding&#34;);</pre>
+            
+            
+            <div style="margin-top:4px;font-size:12px;"><strong>Retest Procedure:</strong> Re-run `python app.py scan` and verify AND-CRYP-01 is resolved.</div>
+            
+          </div>
+          
+        </div>
+        
+      </div>
+    </div>
+    
+
+    <!-- Assessment Methodology & Scope Limitations -->
+    <div class="tab-section page-break">
+      <div class="tab-header" onclick="toggleAccordion(this)">
+        <span>Assessment Methodology, Testing Scope & Limitations</span>
+        <span>▼</span>
+      </div>
+      <div class="tab-content" style="font-size: 13px; line-height: 1.6; color: #475569;">
+        <h4 style="margin: 0 0 6px 0; color: #0f172a;">1. Assessment Methodology</h4>
+        <p style="margin: 0 0 12px 0;">
+          This security audit was conducted using the TIR Autonomous Mobile Security Engine adhering to the <strong>OWASP Mobile Application Security Verification Standard (MASVS v2.0)</strong> and Mobile Application Security Testing Guide (MASTG). The analysis includes static bytecode deconstruction, DEX opcode analysis, manifest configuration review, native library ELF parsing, and automated dynamic runtime instrumentation via ADB.
+        </p>
+
+        <h4 style="margin: 0 0 6px 0; color: #0f172a;">2. Scope Boundaries & Coverage</h4>
+        <p style="margin: 0 0 12px 0;">
+          Evaluation is strictly limited to client-side vulnerabilities residing within the provided application binary package (DEX classes, compiled native shared libraries, resources, and local data boundaries). Server-side APIs, third-party backend infrastructure, and external network end-nodes are excluded except where client-side TLS handshake and endpoint configuration parameters are statically or dynamically audited.
+        </p>
+
+        <h4 style="margin: 0 0 6px 0; color: #0f172a;">3. Limitations & Retesting Disclaimer</h4>
+        <p style="margin: 0;">
+          Static analysis identifies structural security weaknesses and pattern matches within application code and libraries; absence of findings does not guarantee complete absence of zero-day vulnerabilities. Runtime validation reflects the behavior observed on the tested target Android SDK platform and may vary across customized vendor OEM operating systems. Retesting is required following code refactoring or library updates to verify remediation effectiveness.
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    function toggleAccordion(header) {
+      const content = header.nextElementSibling;
+      const arrow = header.children[1];
+      if (content.style.display === "none") {
+        content.style.display = "block";
+        arrow.textContent = "▼";
+      } else {
+        content.style.display = "none";
+        arrow.textContent = "▲";
+      }
+    }
+
+    function applyFindingFilter(filterType, filterValue, btn) {
+      // Keep the selected filter button visually in sync with the displayed findings.
+      document.querySelectorAll('.filter-btn').forEach(button => button.classList.remove('active'));
+      if (btn) btn.classList.add('active');
+
+      const cards = document.querySelectorAll('.finding-card');
+      cards.forEach(card => {
+        const actualValue = card.getAttribute(
+          filterType === 'severity' ? 'data-severity' : 'data-status'
+        );
+        const show = filterValue === 'ALL' || actualValue === filterValue;
+        card.style.display = show ? '' : 'none';
+      });
+
+      // Hide category sections that contain no visible findings.
+      document.querySelectorAll('.tab-section').forEach(section => {
+        if (!section.querySelector('.finding-card')) return;
+        const hasVisibleFinding = Array.from(section.querySelectorAll('.finding-card'))
+          .some(card => card.style.display !== 'none');
+        section.style.display = hasVisibleFinding ? '' : 'none';
+      });
+    }
+  </script>
+</body>
+</html>

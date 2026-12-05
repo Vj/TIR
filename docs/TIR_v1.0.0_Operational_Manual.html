@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>TIR v1.0.0 – End-User Operational Manual</title>
+<style>
+  :root { --bg:#f8fafc; --card:#ffffff; --text:#1e293b; --muted:#64748b; --border:#e2e8f0; --accent:#0284c7; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); margin: 0; line-height: 1.55; }
+  .layout { display: flex; max-width: 1320px; margin: 0 auto; }
+  .sidebar { width: 280px; position: sticky; top: 0; height: 100vh; overflow-y: auto; background: #0f172a; color: #f8fafc; padding: 20px; box-sizing: border-box; }
+  .sidebar h2 { font-size: 15px; margin: 0 0 12px 0; color: #38bdf8; }
+  .sidebar input { width: 100%; padding: 8px 10px; border-radius: 6px; border: 1px solid #334155; background: #1e293b; color: #fff; margin-bottom: 14px; box-sizing: border-box; }
+  .sidebar a { display: block; color: #cbd5e1; text-decoration: none; font-size: 13px; padding: 6px 8px; border-radius: 4px; margin-bottom: 2px; }
+  .sidebar a:hover { background: #1e293b; color: #fff; }
+  .main { flex: 1; padding: 32px; min-width: 0; }
+  .manual-section { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 24px; margin-bottom: 20px; }
+  h1 { font-size: 26px; color: #0f172a; margin-top: 0; }
+  h2 { font-size: 20px; color: #0f172a; border-bottom: 2px solid var(--border); padding-bottom: 8px; }
+  h3 { font-size: 16px; color: #0369a1; margin-top: 18px; }
+  pre { background: #0f172a; color: #f8fafc; padding: 12px; border-radius: 6px; overflow-x: auto; font-size: 12px; }
+  code { background: #f1f5f9; color: #0f172a; padding: 1px 5px; border-radius: 4px; font-size: 12px; }
+  pre code { background: transparent; color: inherit; padding: 0; }
+  table { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 13px; }
+  th { background: #f1f5f9; text-align: left; padding: 9px; border: 1px solid var(--border); }
+  td { padding: 8px 9px; border: 1px solid var(--border); vertical-align: top; }
+  figure.screenshot { margin: 16px 0; text-align: center; }
+  figure.screenshot img { max-width: 100%; border: 1px solid var(--border); border-radius: 6px; }
+  figure.screenshot figcaption { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  @media print {
+    .sidebar { display: none; }
+    body { background: #fff; font-size: 10pt; }
+    .main { padding: 0; }
+    .manual-section { border: none; page-break-inside: avoid; padding: 10px 0; }
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar">
+    <h2>TIR v1.0.0 Manual</h2>
+    <input type="search" id="manualSearch" placeholder="Search manual..." oninput="filterManual(this.value)"/>
+    <nav><a href="#end-user-operational-manual">End-User Operational Manual</a>
+<a href="#10-1-introduction">10.1 Introduction</a>
+<a href="#10-2-installation-and-setup-windows">10.2 Installation and Setup (Windows)</a>
+<a href="#10-3-application-and-apk-intake">10.3 Application and APK Intake</a>
+<a href="#10-4-workspace-wise-operating-instructions-workspaces-01-13">10.4 Workspace-Wise Operating Instructions (Workspaces 01–13)</a>
+<a href="#10-5-static-assessment-procedure">10.5 Static Assessment Procedure</a>
+<a href="#10-6-dynamic-assessment-procedure">10.6 Dynamic Assessment Procedure</a>
+<a href="#10-7-api-and-business-logic-testing">10.7 API and Business Logic Testing</a>
+<a href="#10-8-understanding-security-findings-validation-statuses">10.8 Understanding Security Findings &amp; Validation Statuses</a>
+<a href="#10-9-report-generation-exports">10.9 Report Generation &amp; Exports</a>
+<a href="#10-10-troubleshooting-guide">10.10 Troubleshooting Guide</a>
+<a href="#10-11-practical-training-exercises">10.11 Practical Training Exercises</a>
+<a href="#10-12-operational-checklists">10.12 Operational Checklists</a></nav>
+  </aside>
+  <main class="main">
+    <h1>TIR – Test, Inspection &amp; Reporting – Version 1.0.0</h1>
+</section><section class="manual-section" id="end-user-operational-manual"><h2>End-User Operational Manual</h2>
+<p><strong>Document Version:</strong> 1.0.0  </p>
+<p><strong>Target Release:</strong> <code>TIR – Test, Inspection &amp; Reporting – Version 1.0.0</code>  </p>
+<p><strong>Audience:</strong> Security Assessment &amp; Penetration Testing Teams (including non-developer assessors)</p>
+<hr/>
+</section><section class="manual-section" id="10-1-introduction"><h2>10.1 Introduction</h2>
+<h3>What is TIR?</h3>
+<p><strong>TIR (Test, Inspection &amp; Reporting)</strong> is an autonomous, standalone Android mobile application security verification and assessment platform built around <strong>OWASP MASVS v2.0 / MASTG v2</strong> and scoped Indian financial-sector mobile controls (RBI / SEBI / NPCI).</p>
+<h3>Supported Assessment Types</h3>
+<ul>
+<li><strong>Static Application Security Testing (SAST):</strong> APK, Split APK (<code>.apks</code>/<code>.xapk</code>/directory), and <code>.aab</code> container intake, Manifest, DEX bytecode, native ELF binaries, Network Security Config, privacy, logging, and SBOM/supply-chain checks.</li>
+<li><strong>Dynamic Application Security Testing (DAST):</strong> Live ADB runtime inspection (<code>TracerPid</code>, <code>DEBUGGABLE</code>, UID, running services, granted permissions, sandbox storage/SQLite, Logcat, UI exploration, IPC/deep-link probing).</li>
+<li><strong>Optional Runtime Instrumentation &amp; Traffic Inspection:</strong> Attach-only Frida observation (<code>--frida-tls</code>, <code>--frida-runtime</code>) and metadata-only <code>mitmproxy</code> flow analysis (<code>--mitm-flows</code>).</li>
+<li><strong>Backend API &amp; Business Logic Testing:</strong> OpenAPI/Swagger auditing, JWT analysis, GraphQL introspection, authorized multi-account BOLA/BFLA testing (<code>api-test</code>), and 15 structured business logic workflow templates (<code>logic-template</code>, <code>logic-eval</code>).</li>
+<li><strong>Advisory AI Assistance:</strong> Optional local Ollama assistant (<code>aai_agent.py</code>) grounded strictly in deterministic scanner evidence.</li>
+</ul>
+<h3>Supported Android Environments</h3>
+<ul>
+<li>Physical Android devices (USB debugging enabled, rooted or non-rooted)</li>
+<li>Android Studio / AVD emulators across Android API levels (e.g., API 26–35+)</li>
+<li>Multiple CPU ABIs (<code>arm64-v8a</code>, <code>armeabi-v7a</code>, <code>x86</code>, <code>x86_64</code>)</li>
+</ul>
+<h3>Automation vs. Manual Validation Boundaries</h3>
+<ul>
+<li><strong>Automated:</strong> Hashes, certificates, manifest flags, DEX/ELF patterns, SBOM generation, <code>TracerPid</code>/<code>DEBUGGABLE</code>, and baseline exports run without human intervention.</li>
+<li><strong>Assisted:</strong> Evidence collected by TIR (e.g., DataStore references, native unsafe C symbols, sandbox restrictions, proxy TLS interception, rate-limit checks) that requires assessor review.</li>
+<li><strong>Manual:</strong> Complex business logic workflows (<code>BL-01</code>–<code>BL-15</code>), multi-account authorization context, and privacy-policy adequacy require human testing and judgment.</li>
+<li><strong>Important Limitation:</strong> Static pattern matches are classified as <code>Detected</code> or <code>Needs Validation</code>, never automatically <code>Confirmed</code> exploitable vulnerabilities.</li>
+</ul>
+<figure class="screenshot"><img src="assets/tir_v1_cli_screenshot.png" alt="TIR v1.0.0 CLI Overview"/><figcaption>TIR v1.0.0 CLI Overview</figcaption></figure>
+<hr/>
+</section><section class="manual-section" id="10-2-installation-and-setup-windows"><h2>10.2 Installation and Setup (Windows)</h2>
+<h3>Prerequisites</h3>
+<ol>
+<li>1. <strong>Python 3.10+</strong> (verified on Python 3.14.7)</li>
+<li>2. <strong>Android SDK Platform-Tools (<code>adb</code> and optional <code>apksigner</code> / <code>bundletool</code>)</strong> added to Windows <code>PATH</code></li>
+<li>3. <strong>GTK3 Runtime for Windows</strong> (required by WeasyPrint for PDF generation; HTML export works even without GTK3)</li>
+<li>4. <strong>Optional:</strong> <code>frida</code> / <code>frida-server</code> (for <code>--frida-tls</code> / <code>--frida-runtime</code>), <code>mitmproxy</code> (for <code>--mitm-flows</code>), and <code>ollama</code> (for <code>aai_agent.py</code>)</li>
+</ol>
+<h3>Step-by-Step Installation</h3>
+<pre><code># 1. Clone repository and enter workspace
+git clone https://github.com/Vj/TIR.git
+cd TIR
+
+# 2. Create and activate Python virtual environment
+python -m venv venv
+.\venv\Scripts\activate
+
+# 3. Install dependencies
+pip install -r requirements.txt
+
+# 4. Verify Version 1.0.0 installation
+.\venv\Scripts\python.exe app.py --version
+# Expected: TIR – Test, Inspection &amp; Reporting – Version 1.0.0</code></pre>
+<h3>ADB &amp; Device / Emulator Setup</h3>
+<pre><code># Verify ADB is on PATH
+adb version
+
+# Enable USB Debugging on the Android device (Developer Options -&gt; USB Debugging)
+# Connect USB cable or start Android Emulator, then check authorized devices:
+adb devices -l</code></pre>
+<ul>
+<li><strong>Multiple devices:</strong> Copy the exact serial from <code>adb devices</code> (e.g., <code>emulator-5554</code>) and pass <code>--device emulator-5554</code>.</li>
+<li><strong>Optional Frida:</strong> Match <code>pip install frida</code> version with the <code>frida-server</code> binary running on the test device.</li>
+<li><strong>Optional Ollama AI:</strong> Start <code>ollama serve</code> and pull a local model (<code>ollama pull llama3.1:8b</code>).</li>
+</ul>
+<hr/>
+</section><section class="manual-section" id="10-3-application-and-apk-intake"><h2>10.3 Application and APK Intake</h2>
+<p>Before security testing begins, TIR computes file integrity hashes and builds the complete attack-surface inventory:</p>
+<pre><code>.\venv\Scripts\python.exe app.py scan --apk samples\target.apk --targets-output dynamic_targets.json --output report.pdf</code></pre>
+<p>TIR automatically records in every report header:</p>
+<ul>
+<li><strong>Application Name &amp; Package Name</strong></li>
+<li><strong>Version Name &amp; Version Code</strong></li>
+<li><strong>Min SDK &amp; Target SDK &amp; Debuggable Flag</strong></li>
+<li><strong>File Size, SHA-256, and SHA-512</strong></li>
+<li><strong>Signing Certificate Subject, Issuer, Validity Window, SHA-256 Fingerprint &amp; Schemes (<code>v1</code>, <code>v2</code>, <code>v3</code>, <code>v4</code>)</strong></li>
+<li><strong>Permissions, Exported Components, Deep Links, Network Configs, Native Libraries &amp; Embedded SDKs</strong></li>
+</ul>
+<p>Supported package formats: <code>.apk</code>, Split APK bundles (<code>.apks</code>, <code>.xapk</code>, or directory of <code>.apk</code> splits), and <code>.aab</code> (uses <code>bundletool</code> automatically when present, or inspects bundle metadata cleanly).</p>
+<hr/>
+</section><section class="manual-section" id="10-4-workspace-wise-operating-instructions-workspaces-01-13"><h2>10.4 Workspace-Wise Operating Instructions (Workspaces 01–13)</h2>
+<h3>Workspace 01 – Information Gathering &amp; Static Setup</h3>
+<ol>
+<li>1. <strong>Purpose:</strong> Establish package identity, integrity hashes, signing trust, secrets, and attack surface.</li>
+<li>2. <strong>Security Objective:</strong> Detect unsigned/v1-only APKs, debuggable flags, hardcoded keys, and tamper artifacts.</li>
+<li>3. <strong>When to Use:</strong> First step of every engagement.</li>
+<li>4. <strong>Required Inputs:</strong> <code>.apk</code>, <code>.apks</code>/<code>.xapk</code>, or <code>.aab</code> file.</li>
+<li>5. <strong>Prerequisites:</strong> Python environment ready.</li>
+<li>6. <strong>Execution Steps &amp; Command:</strong> <code>.\venv\Scripts\python.exe app.py scan --apk samples\target.apk --output w01_report.html --format html</code></li>
+<li>7. <strong>Expected Output:</strong> App ID header + <code>AND-RECON-01</code>, <code>AND-RECON-02</code>, <code>AND-RECON-04</code>, <code>STA-035</code>, <code>TIR-INTAKE-01</code>.</li>
+<li>8. <strong>Interpretation:</strong> Confirm SHA-256/SHA-512 match client handover; verify <code>v2</code>/<code>v3</code> signing is active and <code>Debuggable</code> is <code>False</code>.</li>
+<li>9. <strong>Evidence:</strong> Preserve generated HTML/PDF and <code>dynamic_targets.json</code>.</li>
+<li>10. <strong>Common Errors / Troubleshooting:</strong> Invalid/corrupt ZIP -&gt; verify APK integrity hash.</li>
+<li>11. <strong>References:</strong> OWASP MASVS-CODE-1 / MASTG-TEST-0021.</li>
+</ol>
+<h3>Workspace 02 – MASVS-Storage</h3>
+<ol>
+<li>1. <strong>Purpose:</strong> Detect insecure local storage (SharedPreferences, SQLite/Room, DataStore, backup, clipboard, keyboard cache, <code>FLAG_SECURE</code>).</li>
+<li>2. <strong>Security Objective:</strong> Ensure sensitive tokens and PII are encrypted at rest and excluded from backups/caches.</li>
+<li>3. <strong>When to Use:</strong> Every mobile assessment.</li>
+<li>4. <strong>Required Inputs:</strong> APK + optional ADB device (debuggable QA build or rooted device for sandbox inspection).</li>
+<li>5. <strong>Prerequisites:</strong> Launch target app and perform login/actions before dynamic run.</li>
+<li>6. <strong>Command:</strong> <code>.\venv\Scripts\python.exe app.py dynamic --apk samples\target.apk --package com.example.app --explore --output dyn_report.html</code></li>
+<li>7. <strong>Expected Output:</strong> <code>AND-STOR-01</code>, <code>DYN-035</code>, <code>AND-STOR-05</code>, <code>STA-STOR-KEYBOARD</code>, <code>DYN-SANDBOX-01</code>.</li>
+<li>8. <strong>Interpretation:</strong> If <code>DYN-SANDBOX-01</code> reports <code>Sandbox Data Directory Restricted</code>, do <strong>not</strong> treat storage as passed; retest on a debuggable QA build.</li>
+<li>9. <strong>Evidence:</strong> Screenshot/log evidence or <code>run-as</code> file diff hashes.</li>
+<li>10. <strong>Common Errors / Troubleshooting:</strong> <code>run-as: package not debuggable</code> -&gt; use QA debuggable build.</li>
+<li>11. <strong>References:</strong> OWASP MASVS-STORAGE-1, MASVS-STORAGE-2.</li>
+</ol>
+<h3>Workspace 03 – MASVS-Crypto</h3>
+<ol>
+<li>1. <strong>Purpose:</strong> Identify broken ciphers (DES, 3DES, RC4, AES/ECB), weak hashes (MD5, SHA-1), static IVs, predictable PRNGs, weak KDF/RSA, and Keystore misuse.</li>
+<li>2. <strong>Security Objective:</strong> Enforce authenticated encryption (<code>AES-GCM</code>), <code>SecureRandom</code>, and hardware-backed <code>AndroidKeyStore</code>.</li>
+<li>3. <strong>When to Use:</strong> All apps handling tokens, PII, local encryption, or signatures.</li>
+<li>4. <strong>Required Inputs:</strong> Target APK (optional Frida device for <code>--frida-runtime</code>).</li>
+<li>5. <strong>Command:</strong> <code>.\venv\Scripts\python.exe app.py scan --apk samples\target.apk --profile deep --output crypto_report.html --format html</code></li>
+<li>6. <strong>Expected Output:</strong> <code>AND-CRYP-01</code>, <code>AND-CRYP-02</code>, <code>STA-023</code>, <code>STA-DEX-CRYPTO</code> with class/method context.</li>
+<li>7. <strong>Interpretation:</strong> Verify whether flagged MD5/SHA-1 calls protect security data vs. benign cache checksums.</li>
+<li>8. <strong>Evidence:</strong> Class/method reference + optional Frida <code>crypto.cipher_getInstance</code> events.</li>
+<li>9. <strong>Troubleshooting:</strong> High volume in third-party SDKs -&gt; check <code>Class/Method</code> tag to prioritize first-party code.</li>
+<li>10. <strong>References:</strong> OWASP MASVS-CRYPTO-1, MASVS-CRYPTO-2.</li>
+</ol>
+<h3>Workspace 04 – MASVS-Auth</h3>
+<ol>
+<li>1. <strong>Purpose:</strong> Audit biometric <code>CryptoObject</code> binding, session/refresh token persistence, logout purge, and auth bypass.</li>
+<li>2. <strong>Security Objective:</strong> Prevent client-side biometric/auth bypasses and lingering session tokens.</li>
+<li>3. <strong>When to Use:</strong> Any app with login, PIN, or biometric authentication.</li>
+<li>4. <strong>Required Inputs:</strong> APK + ADB device + authorized test credentials for API/manual tests.</li>
+<li>5. <strong>Command:</strong> <code>.\venv\Scripts\python.exe app.py dynamic --apk samples\target.apk --package com.example.app --frida-runtime</code></li>
+<li>6. <strong>Expected Output:</strong> <code>AND-AUTH-03</code>, <code>STA-DEX-AUTH</code>, <code>DYN-027</code>, <code>DYN-036</code>.</li>
+<li>7. <strong>Interpretation:</strong> Confirm <code>BiometricPrompt</code> uses a <code>CryptoObject</code>; validate logout clears tokens on both client and server.</li>
+<li>8. <strong>Evidence:</strong> Frida hook events, post-logout sandbox/API replay responses.</li>
+<li>9. <strong>Troubleshooting:</strong> App not logged in -&gt; authenticate with test account during Logcat/Frida window.</li>
+<li>10. <strong>References:</strong> OWASP MASVS-AUTH-1, MASVS-AUTH-2.</li>
+</ol>
+<h3>Workspace 05 – MASVS-Network</h3>
+<ol>
+<li>1. <strong>Purpose:</strong> Audit Network Security Config, cleartext traffic, TrustManagers, HostnameVerifiers, pinning expiration/backup pins, and proxy/TLS behavior.</li>
+<li>2. <strong>Security Objective:</strong> Enforce HTTPS, strict certificate validation, and properly configured pinning.</li>
+<li>3. <strong>When to Use:</strong> Every networked app.</li>
+<li>4. <strong>Required Inputs:</strong> APK + optional <code>mitmdump -s scripts/dynamic/mitm_export.py</code> JSONL + optional <code>--frida-tls</code>.</li>
+<li>5. <strong>Command:</strong> <code>.\venv\Scripts\python.exe app.py dynamic --apk samples\target.apk --package com.example.app --frida-tls --mitm-flows mitm_metadata.jsonl</code></li>
+<li>6. <strong>Expected Output:</strong> <code>AND-NETW-01</code>–<code>06</code>, <code>STA-026</code>, <code>TIR-NETWORK-CLEARTEXT</code>, <code>TIR-NETWORK-INTERCEPTED-TLS</code>, <code>TIR-FRIDA-TLS-HOOKS</code>.</li>
+<li>7. <strong>Interpretation:</strong> Verify <code>&lt;pin-set&gt;</code> has future expiration and &gt;=2 pins; confirm proxy flows belong to target package on a dedicated device.</li>
+<li>8. <strong>Evidence:</strong> XML config excerpt + JSONL flow counts + TLS hook summary.</li>
+<li>9. <strong>Troubleshooting:</strong> Empty proxy flows -&gt; confirm test device Wi-Fi proxy points to <code>mitmdump</code> host/port.</li>
+<li>10. <strong>References:</strong> OWASP MASVS-NETWORK-1, MASVS-NETWORK-2.</li>
+</ol>
+<h3>Workspace 06 – MASVS-Platform</h3>
+<ol>
+<li>1. <strong>Purpose:</strong> Audit exported components, intent injection, deep links/App Links, Task Hijacking, FileProvider paths, PendingIntents, and WebViews.</li>
+<li>2. <strong>Security Objective:</strong> Prevent unauthorized component invocation, URL scheme abuse, and WebView bridges/file exposure.</li>
+<li>3. <strong>When to Use:</strong> All apps with IPC, deep links, or WebViews.</li>
+<li>4. <strong>Required Inputs:</strong> APK + ADB device + <code>dynamic_targets.json</code>.</li>
+<li>5. <strong>Command:</strong> <code>.\venv\Scripts\python.exe app.py dynamic --apk samples\target.apk --package com.example.app --targets dynamic_targets.json --probe-ipc --deep-link &quot;https://example.com/open&quot;</code></li>
+<li>6. <strong>Expected Output:</strong> <code>AND-PLAT-03/04/08</code>, <code>STA-MANIFEST-TASK</code>, <code>STA-MANIFEST-FILEPROVIDER</code>, <code>TIR-DEEPLINK</code>, <code>TIR-PENDINGINTENT</code>, <code>DYN-031/032</code>.</li>
+<li>7. <strong>Interpretation:</strong> Verify exported activities/services/providers enforce <code>signature</code> permissions or reject untrusted extras.</li>
+<li>8. <strong>Evidence:</strong> Manifest attributes + ADB launch output + screenshots.</li>
+<li>9. <strong>Troubleshooting:</strong> Deep link rejected by TIR -&gt; confirm scheme/host is explicitly declared in <code>dynamic_targets.json</code>.</li>
+<li>10. <strong>References:</strong> OWASP MASVS-PLATFORM-1, MASVS-PLATFORM-2.</li>
+</ol>
+<h3>Workspace 07 – MASVS-Code</h3>
+<ol>
+<li>1. <strong>Purpose:</strong> Inspect <code>android:debuggable</code>, native ELF mitigations (Canary, NX, PIE, RELRO, RPATH), JNI symbols, unsafe C imports, deserialization, and Zip Slip.</li>
+<li>2. <strong>Security Objective:</strong> Ensure release builds strip debug flags and compile native code with full hardening.</li>
+<li>3. <strong>When to Use:</strong> Every APK (especially apps with <code>.so</code> libraries).</li>
+<li>4. <strong>Required Inputs:</strong> Target APK (+ ADB device for <code>DYN-SHELL-002</code>).</li>
+<li>5. <strong>Command:</strong> <code>.\venv\Scripts\python.exe app.py scan --apk samples\target.apk --output code_report.html --format html</code></li>
+<li>6. <strong>Expected Output:</strong> <code>AND-CODE-02</code>, <code>AND-CODE-05</code> (<code>Needs Review</code>), <code>STA-NATIVE-JNI</code>, <code>TIR-NATIVE-HARDENING</code>, <code>STA-DEX-DESERIALIZATION</code>, <code>STA-DEX-FILEOPS</code>, <code>DYN-SHELL-002</code>.</li>
+<li>7. <strong>Interpretation:</strong> Imported C functions (<code>AND-CODE-05</code>) are flagged <code>Needs Review</code>; inspect call-site bounds before classifying as confirmed.</li>
+<li>8. <strong>Evidence:</strong> ELF header summary + <code>dumpsys package</code> <code>DEBUGGABLE</code> state.</li>
+<li>9. <strong>Troubleshooting:</strong> Missing <code>.so</code> libraries -&gt; Java/Kotlin-only apps cleanly skip native rules.</li>
+<li>10. <strong>References:</strong> OWASP MASVS-CODE-1, MASVS-CODE-4.</li>
+</ol>
+<h3>Workspace 08 – MASVS-Resilience</h3>
+<ol>
+<li>1. <strong>Purpose:</strong> Evaluate static &amp; runtime root, emulator, debugger (<code>TracerPid</code>), hooking detection, UID, and running services.</li>
+<li>2. <strong>Security Objective:</strong> Verify anti-reversing posture without misclassifying clean test devices as app failures.</li>
+<li>3. <strong>When to Use:</strong> High-assurance / fintech apps.</li>
+<li>4. <strong>Required Inputs:</strong> APK + physical/emulator ADB device (rooted device required to test root detection response).</li>
+<li>5. <strong>Command:</strong> <code>.\venv\Scripts\python.exe app.py dynamic --apk samples\target.apk --package com.example.app --duration 25</code></li>
+<li>6. <strong>Expected Output:</strong> <code>AND-RESL-01/02/03/05</code>, <code>DYN-SHELL-001</code>, <code>DYN-RUNTIME-01</code>, <code>ROT-021</code>, <code>ROT-022</code>.</li>
+<li>7. <strong>Interpretation:</strong> Check <code>device_compatibility</code> in session JSON; a clean non-rooted device returning <code>ROT-021 Needs Review</code> is expected context, not a flaw.</li>
+<li>8. <strong>Evidence:</strong> <code>TracerPid</code>, <code>PID</code>, <code>UID</code>, running services list.</li>
+<li>9. <strong>Troubleshooting:</strong> <code>STATE=NOT_RUNNING</code> -&gt; launch the app on the device before starting <code>dynamic</code>.</li>
+<li>10. <strong>References:</strong> OWASP MASVS-RESILIENCE-1 through 4.</li>
+</ol>
+<h3>Workspace 09 – MASVS-Privacy</h3>
+<ol>
+<li>1. <strong>Purpose:</strong> Audit dangerous permissions, persistent hardware IDs (<code>IMEI</code>/<code>ANDROID_ID</code>/<code>MAC</code>), Advertising ID, and embedded trackers.</li>
+<li>2. <strong>Security Objective:</strong> Enforce data minimization and transparent user consent.</li>
+<li>3. <strong>When to Use:</strong> All consumer/enterprise mobile apps.</li>
+<li>4. <strong>Required Inputs:</strong> Target APK.</li>
+<li>5. <strong>Command:</strong> <code>.\venv\Scripts\python.exe app.py scan --apk samples\target.apk --output privacy_report.html --format html</code></li>
+<li>6. <strong>Expected Output:</strong> <code>AND-PRIV-01</code>, <code>STA-DEX-PRIVACY</code>, <code>STA-SUPPLY-TRACKERS</code>, Permissions Inventory table.</li>
+<li>7. <strong>Interpretation:</strong> Cross-check requested permissions and hardware IDs against documented business need and privacy policy.</li>
+<li>8. <strong>Evidence:</strong> Permissions table + matched hardware ID APIs + tracker SDK list.</li>
+<li>9. <strong>References:</strong> OWASP MASVS-PRIVACY-1.</li>
+</ol>
+<h3>Workspace 10 – Business Logic Testing</h3>
+<ol>
+<li>1. <strong>Purpose:</strong> Structure manual &amp; account-based testing across 15 business logic scenarios (<code>BL-01</code>–<code>BL-15</code>).</li>
+<li>2. <strong>Security Objective:</strong> Detect price/quantity/coupon/replay/approval/workflow bypasses and multi-account logic flaws.</li>
+<li>3. <strong>When to Use:</strong> All transactional, fintech, e-commerce, and multi-role apps.</li>
+<li>4. <strong>Required Inputs:</strong> Approved non-production test accounts and workflow JSON template.</li>
+<li>5. <strong>Commands:</strong></li>
+</ol>
+<p>   ```powershell</p>
+<p>   .\venv\Scripts\python.exe app.py logic-template --output business_logic_workflow.json</p>
+<p>   # Fill tested/is_vulnerable/endpoint/test_payload/observed_response, then evaluate:</p>
+<p>   .\venv\Scripts\python.exe app.py logic-eval --input business_logic_workflow.json --output business_logic_report.html</p>
+<p>   ```</p>
+<ol>
+<li>6. <strong>Expected Output:</strong> Tab 10 findings with expected vs. actual behavior and PoC fields.</li>
+<li>7. <strong>References:</strong> OWASP MASVS / WSTG Business Logic Testing.</li>
+</ol>
+<h3>Workspace 11 – Backend API &amp; Server-Side Testing</h3>
+<ol>
+<li>1. <strong>Purpose:</strong> Inspect OpenAPI/Swagger specs, JWTs, GraphQL introspection, CORS, OAuth2, mass assignment, file uploads, and authorized BOLA/BFLA.</li>
+<li>2. <strong>Security Objective:</strong> Verify server-side object/function authorization and token security using designated test accounts only.</li>
+<li>3. <strong>When to Use:</strong> Any app backed by REST/GraphQL APIs.</li>
+<li>4. <strong>Required Inputs:</strong> <code>openapi.yaml</code>/<code>json</code>, optional JWT, and authorized <code>api_test_config.json</code>.</li>
+<li>5. <strong>Command:</strong> <code>.\venv\Scripts\python.exe app.py api-test --openapi openapi.yaml --config api_test_config.json --output api_report.json --redact</code></li>
+<li>6. <strong>Expected Output:</strong> <code>API-SPEC-01</code>, <code>API-JWT-01</code>, <code>API-OAUTH-01</code>, <code>API-MASS-01</code>, <code>API-UPLOAD-01</code>, <code>API-BOLA-01</code>, <code>API-BFLA-01</code>, <code>API-CORS-01</code>, <code>API-GRAPHQL-01</code>.</li>
+<li>7. <strong>Interpretation:</strong> Confirm Account B accessing Account A&#x27;s test object (<code>API-BOLA-01</code>) or admin route (<code>API-BFLA-01</code>) is reproduced against authorized test data only.</li>
+<li>8. <strong>References:</strong> OWASP API Security Top 10 (API1–API10).</li>
+</ol>
+<h3>Workspace 12 – Supply Chain &amp; Third-Party SDKs</h3>
+<ol>
+<li>1. <strong>Purpose:</strong> Inventory embedded SDKs/native libs, export CycloneDX 1.5 / SPDX 2.3 SBOMs, and correlate conservative CVE advisories.</li>
+<li>2. <strong>Security Objective:</strong> Identify outdated/vulnerable dependencies and debug SDKs accidentally shipped in release builds (e.g., Stetho, LeakCanary).</li>
+<li>3. <strong>When to Use:</strong> Every engagement and CI release gate.</li>
+<li>4. <strong>Commands:</strong></li>
+</ol>
+<p>   ```powershell</p>
+<p>   .\venv\Scripts\python.exe app.py sbom --apk samples\target.apk --format cyclonedx --output sbom_cdx.json --online-cve</p>
+<p>   .\venv\Scripts\python.exe app.py sbom --apk samples\target.apk --format spdx --output sbom_spdx.json</p>
+<p>   ```</p>
+<ol>
+<li>5. <strong>Expected Output:</strong> Valid CycloneDX/SPDX JSON + <code>STA-032</code>, <code>TIR-DEPENDENCY-SBOM</code>, <code>STA-SUPPLY-CVE</code> (<code>Needs Review</code>).</li>
+<li>6. <strong>Interpretation:</strong> CVE hits indicate dependency risk; validate reachability before treating as confirmed exploitable flaws.</li>
+<li>7. <strong>References:</strong> OWASP MASVS-CODE-2 / CycloneDX 1.5 / SPDX 2.3.</li>
+</ol>
+<h3>Workspace 13 – Logging, Crash Reporting &amp; Alerting</h3>
+<ol>
+<li>1. <strong>Purpose:</strong> Detect unstripped debug logs (<code>Log.d</code>/<code>Log.v</code>), sensitive exception telemetry, and live Logcat token/credential leakage.</li>
+<li>2. <strong>Security Objective:</strong> Prevent sensitive user/session data from leaking to device logs or crash pipelines.</li>
+<li>3. <strong>When to Use:</strong> Every static and dynamic assessment.</li>
+<li>4. <strong>Command:</strong> <code>.\venv\Scripts\python.exe app.py dynamic --apk samples\target.apk --package com.example.app --duration 30 --redact</code></li>
+<li>5. <strong>Expected Output:</strong> <code>AND-LOGM-03</code>, <code>STA-DEX-LOGGING</code>, <code>DYN-LOG-01</code> (with tokens redacted in <code>--redact</code> outputs).</li>
+<li>6. <strong>References:</strong> OWASP MASVS-STORAGE-2.</li>
+</ol>
+<hr/>
+</section><section class="manual-section" id="10-5-static-assessment-procedure"><h2>10.5 Static Assessment Procedure</h2>
+<pre><code># 1. Run deep static scan, save session JSON, history log, and redacted HTML/PDF
+.\venv\Scripts\python.exe app.py scan `
+  --apk samples\target.apk `
+  --profile deep `
+  --targets-output dynamic_targets.json `
+  --session-out session.json `
+  --history audit_history.json `
+  --redact `
+  --format html `
+  --output static_report.html
+
+# 2. Export CI artifacts (SARIF &amp; CSV)
+.\venv\Scripts\python.exe app.py scan --apk samples\target.apk --format sarif --output audit.sarif --baseline previous.json
+.\venv\Scripts\python.exe app.py scan --apk samples\target.apk --format csv --output audit.csv --redact</code></pre>
+<figure class="screenshot"><img src="assets/tir_v1_report_preview.png" alt="TIR v1.0.0 Report Preview"/><figcaption>TIR v1.0.0 Report Preview</figcaption></figure>
+<hr/>
+</section><section class="manual-section" id="10-6-dynamic-assessment-procedure"><h2>10.6 Dynamic Assessment Procedure</h2>
+<ol>
+<li>1. Connect test device/emulator and verify authorization: <code>adb devices -l</code></li>
+<li>2. Launch target app on the device and log in with an approved test account.</li>
+<li>3. Execute dynamic audit correlated with static scan:</li>
+</ol>
+<p>   ```powershell</p>
+<p>   .\venv\Scripts\python.exe app.py dynamic `</p>
+<p>     --apk samples\target.apk `</p>
+<p>     --package com.example.app `</p>
+<p>     --device emulator-5554 `</p>
+<p>     --targets dynamic_targets.json `</p>
+<p>     --duration 25 `</p>
+<p>     --probe-ipc `</p>
+<p>     --explore `</p>
+<p>     --max-ui-actions 12 `</p>
+<p>     --redact `</p>
+<p>     --output dynamic_report.html</p>
+<p>   ```</p>
+<ol>
+<li>4. <strong>Device Environment Differences:</strong></li>
+</ol>
+<p>   - <strong>Physical Non-Rooted:</strong> Tests release behavior safely; internal <code>/data/data/&lt;pkg&gt;</code> access requires a debuggable build (<code>run-as</code>), otherwise reported as <code>Needs Review</code>.</p>
+<p>   - <strong>Physical Rooted:</strong> Allows root-detection validation (<code>ROT-021</code>) and full sandbox verification.</p>
+<p>   - <strong>Emulator:</strong> Supports emulator-only regulatory call simulation (<code>--regulatory-emulator-call</code>) and clean repeatable snapshots.</p>
+<hr/>
+</section><section class="manual-section" id="10-7-api-and-business-logic-testing"><h2>10.7 API and Business Logic Testing</h2>
+<p>Create an authorized <code>api_test_config.json</code> containing only non-production test accounts and test object IDs:</p>
+<pre><code>{
+  &quot;base_url&quot;: &quot;https://staging-api.example.test&quot;,
+  &quot;test_accounts&quot;: {
+    &quot;account_a&quot;: {&quot;headers&quot;: {&quot;Authorization&quot;: &quot;Bearer TEST_TOKEN_A&quot;}},
+    &quot;account_b&quot;: {&quot;headers&quot;: {&quot;Authorization&quot;: &quot;Bearer TEST_TOKEN_B&quot;}}
+  },
+  &quot;bola_checks&quot;: [{&quot;path&quot;: &quot;/api/v1/orders/1001&quot;, &quot;method&quot;: &quot;GET&quot;}],
+  &quot;bfla_checks&quot;: [{&quot;path&quot;: &quot;/api/v1/admin/users&quot;, &quot;method&quot;: &quot;GET&quot;}],
+  &quot;endpoints&quot;: [&quot;/api/v1/orders/1001&quot;],
+  &quot;graphql_endpoint&quot;: &quot;/graphql&quot;,
+  &quot;rate_limit_endpoint&quot;: &quot;/api/v1/orders/1001&quot;
+}</code></pre>
+<p>Run <code>.\venv\Scripts\python.exe app.py api-test --openapi openapi.yaml --config api_test_config.json --output api_report.html --format html --redact</code>.</p>
+<hr/>
+</section><section class="manual-section" id="10-8-understanding-security-findings-validation-statuses"><h2>10.8 Understanding Security Findings &amp; Validation Statuses</h2>
+<table><thead><tr><th>Status / Severity</th><th>Meaning</th><th>Required Assessor Action</th></tr></thead><tbody>
+<tr><td><strong>Critical / High</strong></td><td>Severe security control weakness (cleartext creds, TrustAll TLS, BOLA, debuggable release)</td><td>Triage immediately; reproduce and confirm before remediation filing</td></tr>
+<tr><td><strong>Medium / Low</strong></td><td>Hardening gaps and defense-in-depth weaknesses</td><td>Schedule remediation in upcoming release cycle</td></tr>
+<tr><td><strong>Informational / Pass</strong></td><td>Verified baseline control or inventory item</td><td>Archive as supporting evidence</td></tr>
+<tr><td><strong>Needs Review</strong></td><td>Assisted/ambiguous item or environment-restricted check</td><td>Perform manual validation and update status</td></tr>
+<tr><td><strong>Detected / Needs Validation</strong></td><td>Initial static or unverified match</td><td>Validate dynamically or via source review</td></tr>
+<tr><td><strong>Confirmed</strong></td><td>Verified reproducible vulnerability with PoC evidence</td><td>Include in final executive &amp; developer report</td></tr>
+<tr><td><strong>False Positive / Not Reproducible / N/A</strong></td><td>Disproved during manual review or out of scope</td><td>Record justification via <code>app.py validate</code></td></tr>
+<tr><td><strong>Remediated / Retest Required</strong></td><td>Fix applied / awaiting retest</td><td>Re-run scan with <code>--baseline</code> to verify fix</td></tr>
+</tbody></table>
+<p>Update validation statuses cleanly:</p>
+<pre><code>.\venv\Scripts\python.exe app.py validate --session session.json --check-id AND-PLAT-08 --status Confirmed --note &quot;Verified activity launches without auth&quot;</code></pre>
+<hr/>
+</section><section class="manual-section" id="10-9-report-generation-exports"><h2>10.9 Report Generation &amp; Exports</h2>
+<ul>
+<li><strong>PDF Report:</strong> <code>--format pdf --output audit_report.pdf</code> (Executive Summary, Workspace Coverage Matrix, Technical Findings, Developer Remediation &amp; Retest Procedures, Regulatory Readiness).</li>
+<li><strong>Searchable HTML Report:</strong> <code>--format html --output audit_report.html</code> (interactive severity/status filters + collapsible sections).</li>
+<li><strong>Machine-Readable CI Exports:</strong> <code>--format json</code>, <code>--format sarif</code>, <code>--format csv</code>, plus <code>--redact</code> and <code>--baseline previous.json</code>.</li>
+<li><strong>Sample Output:</strong> See <code>docs/sample_v1_report.html</code>.</li>
+</ul>
+<hr/>
+</section><section class="manual-section" id="10-10-troubleshooting-guide"><h2>10.10 Troubleshooting Guide</h2>
+<table><thead><tr><th>Error / Symptom</th><th>Likely Reason</th><th>Resolution</th><th>Verification Command</th></tr></thead><tbody>
+<tr><td><code>&#x27;python&#x27; is not recognized</code></td><td>Python not in system <code>PATH</code></td><td>Use <code>.\venv\Scripts\python.exe</code> or reinstall Python with PATH enabled</td><td><code>.\venv\Scripts\python.exe --version</code></td></tr>
+<tr><td><code>ModuleNotFoundError</code> / missing dependency</td><td>Virtual environment not activated or packages not installed</td><td>Activate <code>venv</code> and run <code>pip install -r requirements.txt</code></td><td><code>.\venv\Scripts\python.exe -m pip list</code></td></tr>
+<tr><td><code>&#x27;adb&#x27; is not recognized</code></td><td>Android SDK Platform-Tools missing from <code>PATH</code></td><td>Add <code>platform-tools</code> folder to Windows <code>PATH</code></td><td><code>adb version</code></td></tr>
+<tr><td><code>device unauthorized</code></td><td>USB debugging RSA prompt not accepted on phone</td><td>Unlock phone and tap <strong>Allow USB debugging</strong></td><td><code>adb devices</code></td></tr>
+<tr><td><code>more than one device/emulator</code></td><td>Multiple ADB targets connected</td><td>Pass <code>--device &lt;SERIAL&gt;</code> explicitly</td><td><code>adb devices -l</code></td></tr>
+<tr><td><code>package was not found</code></td><td>Incorrect <code>--package</code> name or app not installed</td><td>List installed packages and match exact ID</td><td>`adb shell pm list packages \</td><td>findstr example`</td></tr>
+<tr><td><code>STATE=NOT_RUNNING</code> / skipped shell check</td><td>Target app was not launched before <code>dynamic</code></td><td>Open the app on the device first, then re-run</td><td><code>adb shell pidof com.example.app</code></td></tr>
+<tr><td><code>Sandbox access restricted</code></td><td>Release build disables <code>run-as</code></td><td>Use debuggable QA build or authorized rooted device</td><td><code>adb shell run-as com.example.app ls</code></td></tr>
+<tr><td><code>Frida observer unavailable</code></td><td><code>frida</code> Python bindings or <code>frida-server</code> missing/mismatched</td><td>Match <code>frida</code> pip version to device <code>frida-server</code></td><td><code>.\venv\Scripts\python.exe -c &quot;import frida; print(frida.__version__)&quot;</code></td></tr>
+<tr><td><code>WeasyPrint native GTK library not found</code></td><td>Windows GTK3 runtime missing</td><td>Install GTK3 for Windows or use <code>--format html</code></td><td><code>.\venv\Scripts\python.exe -c &quot;import weasyprint&quot;</code></td></tr>
+<tr><td><code>APK archive could not be analyzed</code></td><td>Corrupt or truncated APK file</td><td>Re-obtain APK and verify SHA-256 hash</td><td><code>certutil -hashfile target.apk SHA256</code></td></tr>
+<tr><td><code>AAB partial static scope</code></td><td><code>bundletool</code> not installed on <code>PATH</code></td><td>Install <code>bundletool</code> on <code>PATH</code> or supply built <code>.apk</code></td><td><code>where bundletool</code></td></tr>
+<tr><td><code>Incomplete / partial batch assessment</code> (exit <code>3</code>)</td><td>One or more APKs in <code>--dir</code> failed parsing</td><td>Inspect <code>batch_summary.json</code> for failed APK path</td><td><code>type tir_batch_reports\batch_summary.json</code></td></tr>
+</tbody></table>
+<hr/>
+</section><section class="manual-section" id="10-11-practical-training-exercises"><h2>10.11 Practical Training Exercises</h2>
+<h3>Exercise 1 – DIVA Android (Static + Local Storage + Platform)</h3>
+<ul>
+<li><strong>Objective:</strong> Identify hardcoded secrets, SQLi heuristics, insecure storage, and exported components.</li>
+<li><strong>Setup:</strong> Download DIVA APK to <code>samples\DivaApplication.apk</code>; install on emulator (<code>adb install samples\DivaApplication.apk</code>).</li>
+<li><strong>Steps:</strong> Run <code>.\venv\Scripts\python.exe app.py scan --apk samples\DivaApplication.apk --targets-output diva_targets.json --output diva_static.html --format html</code> then launch DIVA and run <code>dynamic --apk samples\DivaApplication.apk --package jakhar.aseem.diva --targets diva_targets.json --probe-ipc --output diva_dyn.html</code>.</li>
+<li><strong>Expected Findings:</strong> <code>AND-RECON-02</code> (debuggable), <code>AND-RECON-04</code> (hardcoded secrets), <code>AND-PLAT-08</code> (exported activities), <code>STA-033</code> (SQLi heuristic), <code>AND-STOR-01</code>/<code>DYN-035</code> (plaintext SharedPrefs/SQLite).</li>
+<li><strong>Evidence &amp; Remediation:</strong> Collect screenshots/sandbox output; disable <code>debuggable</code>, encrypt local storage, unexport internal activities.</li>
+</ul>
+<h3>Exercise 2 – InsecureBankv2 (Crypto, Network &amp; Logging)</h3>
+<ul>
+<li><strong>Objective:</strong> Detect weak ciphers, cleartext network usage, insecure BroadcastReceivers, and Logcat leaks.</li>
+<li><strong>Steps:</strong> <code>.\venv\Scripts\python.exe app.py scan --apk samples\InsecureBankv2.apk --output ib_static.pdf</code> and <code>dynamic --apk samples\InsecureBankv2.apk --package com.android.insecurebankv2 --duration 25 --redact --output ib_dyn.html</code>.</li>
+<li><strong>Expected Findings:</strong> <code>AND-CRYP-01</code>, <code>AND-NETW-01</code>, <code>AND-PLAT-08</code>, <code>AND-LOGM-03</code>, <code>DYN-LOG-01</code>.</li>
+</ul>
+<h3>Exercise 3 – OWASP UnCrackable (Native Hardening &amp; Resilience)</h3>
+<ul>
+<li><strong>Objective:</strong> Inspect ELF protections (<code>NX</code>, <code>PIE</code>, <code>Canary</code>, <code>RELRO</code>), <code>TracerPid</code>, and root/debug detection behavior.</li>
+<li><strong>Steps:</strong> Run <code>scan</code> for native ELF results and <code>dynamic --package owasp.mstg.uncrackable1 --frida-runtime</code> on a test device.</li>
+<li><strong>Expected Findings:</strong> <code>AND-CODE-02</code>, <code>TIR-NATIVE-HARDENING</code>, <code>AND-RESL-01/02</code>, <code>DYN-SHELL-001</code>.</li>
+</ul>
+<hr/>
+</section><section class="manual-section" id="10-12-operational-checklists"><h2>10.12 Operational Checklists</h2>
+<p><em>(Also provided in <code>docs/TIR_v1.0.0_Operational_Checklist.xlsx</code>.)</em></p>
+<ul>
+<li><strong>Before Assessment:</strong> Signed authorization/RoE; <code>app.py --version</code> verified (<code>1.0.0</code>); original APK SHA-256/SHA-512 recorded; dedicated test device &amp; test accounts prepared.</li>
+<li><strong>During Assessment:</strong> Static scan + <code>dynamic_targets.json</code> generated; <code>adb devices</code> authorized; dynamic run executed with app active; API &amp; Business Logic tests run only on test accounts/objects.</li>
+<li><strong>After Assessment:</strong> All <code>Needs Review</code> items triaged; <code>app.py validate</code> used to set <code>Confirmed</code> / <code>False Positive</code> / <code>Remediated</code>; <code>--baseline</code> diff executed for retests.</li>
+<li><strong>Evidence &amp; Report QA:</strong> <code>--redact</code> enabled for external/client reports; no raw credentials/tokens in HTML/PDF; Executive Summary, Coverage Matrix, Technical Details, and Remediation sections verified before closure.</li>
+</ul></section>
+  </main>
+</div>
+<script>
+function filterManual(q) {
+  const query = q.trim().toLowerCase();
+  document.querySelectorAll('.manual-section').forEach(sec => {
+    sec.style.display = (!query || sec.textContent.toLowerCase().includes(query)) ? '' : 'none';
+  });
+}
+</script>
+</body>
+</html>

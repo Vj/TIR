@@ -1,7 +1,8 @@
 # TIR Global Configuration
 tool:
   name: "TIR"
-  version: "3.0.0-enterprise"
+  version: "1.0.0"
+  banner: "TIR – Test, Inspection & Reporting – Version 1.0.0"
 
 limits:
   max_apk_bytes: 524288000 # 500 MB

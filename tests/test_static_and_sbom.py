@@ -5,12 +5,15 @@ import unittest
 import zipfile
 from pathlib import Path
 
-from core.models import AutomationLevel, CheckStatus
+from unittest.mock import MagicMock, patch
+
+from core.models import AutomationLevel, CheckStatus, Severity
 from engines.static.code_resilience_engine import CodeResilienceEngine
 from engines.static.dex_analyzer import DexAnalyzer
 from engines.static.intake_engine import IntakeEngine
 from engines.static.manifest_audit_engine import ManifestAuditEngine
 from engines.static.metadata_extractor import APKMetadataExtractor
+from engines.static.network_advanced_engine import AdvancedNetworkEngine
 from engines.static.supply_chain_engine import SupplyChainEngine
 
 
@@ -155,6 +158,58 @@ class TestStaticAndSBOM(unittest.TestCase):
             spdx = json.loads(spdx_path.read_text(encoding="utf-8"))
             self.assertEqual(spdx["spdxVersion"], "SPDX-2.3")
             self.assertGreaterEqual(len(spdx["packages"]), 2)
+
+            # Optional OSV batch lookup (mocked)
+            mock_resp = MagicMock()
+            mock_resp.read.return_value = json.dumps({"results": [{"vulns": [{"id": "GHSA-test-001"}]}]}).encode("utf-8")
+            mock_resp.__enter__.return_value = mock_resp
+            with patch("engines.static.supply_chain_engine.urllib.request.urlopen", return_value=mock_resp):
+                online_findings = sc.audit(online_cve=True)
+            online_cve = next(f for f in online_findings if f.check_id == "STA-SUPPLY-CVE")
+            self.assertIn("GHSA-test-001", online_cve.evidence)
+
+    def test_network_security_xml_debug_overrides_and_backup_pin(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            apk_path = Path(tmp) / "net.apk"
+            xml_cfg = """<network-security-config>
+              <debug-overrides><trust-anchors><certificates src="user"/></trust-anchors></debug-overrides>
+              <domain-config>
+                <domain includeSubdomains="true">api.example.com</domain>
+                <pin-set expiration="2020-01-01">
+                  <pin digest="SHA-256">AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=</pin>
+                </pin-set>
+              </domain-config>
+            </network-security-config>"""
+            with zipfile.ZipFile(apk_path, "w") as zf:
+                zf.writestr("res/xml/network_security_config.xml", xml_cfg)
+
+            findings = AdvancedNetworkEngine(str(apk_path)).audit_network_security_xml()
+            debug_finding = next(f for f in findings if f.check_id == "AND-NETW-06")
+            self.assertEqual(debug_finding.status, CheckStatus.NEEDS_REVIEW)
+            self.assertEqual(debug_finding.severity, Severity.LOW)
+            titles = [f.title for f in findings]
+            self.assertTrue(any("Expired Certificate Pinning" in t for t in titles))
+            self.assertTrue(any("Missing Backup Pin" in t for t in titles))
+
+    def test_layout_keyboard_caching_and_dex_keystore_session(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            apk_path = Path(tmp) / "store_auth.apk"
+            manifest = '<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.demo"><application/></manifest>'
+            with zipfile.ZipFile(apk_path, "w") as zf:
+                zf.writestr(
+                    "res/layout/activity_login.xml",
+                    '<LinearLayout><EditText android:id="@+id/password_input" android:inputType="text"/></LinearLayout>',
+                )
+                zf.writestr(
+                    "classes.dex",
+                    b'Lcom/demo/Auth;->save() SecretKeySpec getBytes() KeyGenParameterSpec$Builder SharedPreferences refresh_token',
+                )
+            m_findings = ManifestAuditEngine(str(apk_path), manifest).audit()
+            self.assertTrue(any(f.check_id == "STA-STOR-KEYBOARD" for f in m_findings))
+
+            d_findings = DexAnalyzer(str(apk_path)).audit()
+            d_ids = {f.check_id for f in d_findings}
+            self.assertTrue({"STA-DEX-CRYPTO", "AND-CRYP-02", "STA-DEX-AUTH"}.issubset(d_ids))
 
 
 if __name__ == "__main__":

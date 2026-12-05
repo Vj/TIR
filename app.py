@@ -8,6 +8,7 @@ import sys
 import tempfile
 import time
 
+from core.config import VERSION_BANNER
 from core.correlation import correlate_findings
 from core.models import AnalysisType, AuditSession, CheckStatus, Severity, ValidationStatus, VerificationStatus
 from core.orchestrator import TIROrchestrator
@@ -61,6 +62,7 @@ def _should_fail_ci(findings, fail_on: str | None) -> bool:
 
 def main():
     parser = argparse.ArgumentParser(description="TIR Standalone Mobile Security Scanner")
+    parser.add_argument("--version", action="version", version=VERSION_BANNER)
     subparsers = parser.add_subparsers(dest="command", help="Command to run")
 
     # 1. Static Scan Subcommand
@@ -72,6 +74,7 @@ def main():
     scan_parser.add_argument("--baseline", help="Previous JSON report for New/Fixed/Regressed comparison")
     scan_parser.add_argument("--profile", choices=("quick", "standard", "deep", "regulatory"), default="standard", help="Assessment depth profile")
     scan_parser.add_argument("--redact", action="store_true", help="Redact sensitive tokens/secrets in exported evidence")
+    scan_parser.add_argument("--online-cve", action="store_true", help="Opt in to querying OSV.dev batch API for versioned Maven dependencies")
     scan_parser.add_argument("--fail-on", choices=("low", "medium", "high", "critical"), help="Return exit code 2 if FAIL findings meet/exceed severity threshold")
     scan_parser.add_argument("--session-out", help="Optional path to persist full AuditSession JSON")
     scan_parser.add_argument("--history", help="Optional assessment history JSON log path")
@@ -117,6 +120,7 @@ def main():
     sbom_parser.add_argument("--apk", required=True, help="Target APK path")
     sbom_parser.add_argument("--format", choices=("cyclonedx", "spdx"), default="cyclonedx")
     sbom_parser.add_argument("--output", default="sbom.json")
+    sbom_parser.add_argument("--online-cve", action="store_true", help="Opt in to checking versioned Maven dependencies against OSV.dev")
 
     # 5. API Security Subcommand
     api_parser = subparsers.add_parser("api-test", help="Assess OpenAPI specs, JWTs, and authorized test API endpoints")
@@ -216,7 +220,11 @@ def _handle_static_scan(args):
         print(f"[*] Target APK: {apk_path} ({container['package_type']})")
         print(f"[*] Target Output: {output_path}")
 
-        orchestrator = TIROrchestrator(apk_path=apk_path, profile=args.profile)
+        orchestrator = TIROrchestrator(
+            apk_path=apk_path,
+            profile=args.profile,
+            online_cve=getattr(args, "online_cve", False),
+        )
         print(f"[*] Running automated static checks (profile={args.profile}) across all 13 tabs + STA extensions...")
         findings = orchestrator.execute_all_automated()
         targets_path = orchestrator.write_dynamic_targets(args.targets_output)
@@ -235,6 +243,10 @@ def _handle_static_scan(args):
             findings=findings,
         )
 
+        history_entries = append_assessment_history(args.history, session) if args.history else []
+        if args.session_out:
+            save_session(session, args.session_out)
+
         if args.format in ("json", "sarif", "csv"):
             export_findings(findings, output_path, args.format, args.baseline, redact=args.redact)
         elif args.format == "html":
@@ -242,14 +254,18 @@ def _handle_static_scan(args):
                 session,
                 output_pdf_path=os.path.splitext(output_path)[0] + ".html",
                 redact=args.redact,
+                baseline_path=args.baseline,
+                history_entries=history_entries,
             )
         else:
-            orchestrator.generate_pdf_report(session, output_pdf_path=output_path, redact=args.redact)
+            orchestrator.generate_pdf_report(
+                session,
+                output_pdf_path=output_path,
+                redact=args.redact,
+                baseline_path=args.baseline,
+                history_entries=history_entries,
+            )
 
-        if args.session_out:
-            save_session(session, args.session_out)
-        if args.history:
-            append_assessment_history(args.history, session)
         if _should_fail_ci(findings, args.fail_on):
             sys.exit(2)
 

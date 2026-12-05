@@ -1,6 +1,18 @@
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+
+from engines.dynamic.agent_navigator import AgentNavigator
+from engines.dynamic.component_audit_engine import ComponentAuditEngine
+from engines.dynamic.intent_fuzzer_engine import IntentFuzzerEngine
+from engines.dynamic.network_runtime_engine import NetworkRuntimeEngine
+from engines.dynamic.root_environment_engine import RootEnvironmentEngine
+from engines.dynamic.root_isolation_engine import RootIsolationEngine
+from engines.dynamic.runtime_behavior_engine import RuntimeBehaviorEngine
+from engines.dynamic.runtime_verification_engine import RuntimeVerificationEngine
+from engines.dynamic.storage_engine import StorageEngine
 
 from core.config import load_settings
 from core.models import (
@@ -139,6 +151,27 @@ class TestSecurityAndCore(unittest.TestCase):
             self.assertEqual(loaded.package_name, "com.test.app")
             entries = append_assessment_history(str(hist_path), session)
             self.assertEqual(len(entries), 1)
+
+    def test_version_flag_and_dynamic_engine_guards(self):
+        res = subprocess.run([sys.executable, "app.py", "--version"], capture_output=True, text=True)
+        self.assertEqual(res.returncode, 0)
+        self.assertIn("TIR – Test, Inspection & Reporting – Version 1.0.0", res.stdout)
+
+        bad_pkg = "com.example;id"
+        for cls in (
+            AgentNavigator,
+            ComponentAuditEngine,
+            IntentFuzzerEngine,
+            NetworkRuntimeEngine,
+            RootEnvironmentEngine,
+            RootIsolationEngine,
+            RuntimeBehaviorEngine,
+            RuntimeVerificationEngine,
+        ):
+            with self.assertRaises(ValueError):
+                cls(bad_pkg)
+        with self.assertRaises(ValueError):
+            StorageEngine(None, bad_pkg, "emulator-5554")
 
 
 if __name__ == "__main__":

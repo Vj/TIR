@@ -7,6 +7,7 @@ __pycache__/
 
 # Generated Reports, Sessions & Evidence
 *.pdf
+!docs/TIR_v1.0.0_Operational_Manual.pdf
 tir_batch_reports/
 dynamic_targets.json
 sbom.json

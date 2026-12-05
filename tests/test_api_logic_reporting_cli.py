@@ -78,12 +78,29 @@ class TestAPILogicReportingCLI(unittest.TestCase):
             spec_file.write_text(json.dumps({
                 "openapi": "3.0.0",
                 "servers": [{"url": "http://api.example.test"}],
-                "components": {"securitySchemes": {"ApiKeyAuth": {"type": "apiKey", "in": "query", "name": "api_key"}}},
-                "paths": {"/debug/health": {"get": {"responses": {"200": {"description": "ok"}}}}},
+                "components": {
+                    "securitySchemes": {
+                        "ApiKeyAuth": {"type": "apiKey", "in": "query", "name": "api_key"},
+                        "OAuth": {"type": "oauth2", "flows": {"implicit": {"authorizationUrl": "http://auth.example.test/oauth"}}},
+                    }
+                },
+                "paths": {
+                    "/debug/health": {"get": {"responses": {"200": {"description": "ok"}}}},
+                    "/users/profile": {
+                        "post": {
+                            "requestBody": {
+                                "content": {
+                                    "application/json": {"schema": {"properties": {"role": {"type": "string"}}}},
+                                    "multipart/form-data": {"schema": {"type": "object"}},
+                                }
+                            }
+                        }
+                    },
+                },
             }), encoding="utf-8")
             spec_findings = engine.audit_openapi_spec(str(spec_file))
             spec_ids = {f.check_id for f in spec_findings}
-            self.assertTrue({"API-SPEC-01", "AND-API-01", "API-AUTH-01", "AND-API-05"}.issubset(spec_ids))
+            self.assertTrue({"API-SPEC-01", "AND-API-01", "API-AUTH-01", "AND-API-05", "API-OAUTH-01", "API-MASS-01", "API-UPLOAD-01"}.issubset(spec_ids))
 
         # Controlled BOLA/BFLA/CORS/GraphQL against mock HTTP server
         server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _MockAPIHandler)
@@ -151,14 +168,26 @@ class TestAPILogicReportingCLI(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
+            baseline_file = tmp_path / "prev.json"
+            export_findings([], str(baseline_file), "json")
+
             html_file = tmp_path / "out.html"
             csv_file = tmp_path / "out.csv"
-            ReportGenerator().export(session, str(html_file), "html", redact=True)
+            ReportGenerator().export(
+                session,
+                str(html_file),
+                "html",
+                baseline_path=str(baseline_file),
+                redact=True,
+                history_entries=[{"session_id": "S-0", "timestamp": "2026-12-01", "version_name": "0.9", "report_version": "1.0", "completion_status": "completed", "total_findings": 2, "fail_count": 1}],
+            )
             html_text = html_file.read_text(encoding="utf-8")
             self.assertNotIn("<script>alert(1)</script>", html_text)
             self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", html_text)
             self.assertNotIn("secret_token_12345678", html_text)
             self.assertIn("Workspace Automation Coverage Matrix", html_text)
+            self.assertIn("Regression Baseline", html_text)
+            self.assertIn("S-0", html_text)
 
             export_findings([finding], str(csv_file), "csv", redact=True)
             with csv_file.open("r", encoding="utf-8") as fh:

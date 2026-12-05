@@ -1,12 +1,13 @@
 import re
 from typing import List, Dict, Any
 from core.models import Finding, Severity, CheckStatus
+from core.security import validate_device_serial, validate_package_name
 
 class StorageEngine:
     def __init__(self, adb_bridge, package_name: str, device_id: str):
         self.adb = adb_bridge
-        self.pkg = package_name
-        self.dev = device_id
+        self.pkg = validate_package_name(package_name)
+        self.dev = validate_device_serial(device_id)
 
     def execute_stor_01(self) -> List[Finding]:
         """AND-STOR-01: Plaintext data in SharedPreferences."""

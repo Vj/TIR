@@ -3,12 +3,13 @@ import subprocess
 import time
 from typing import List, Dict, Any
 from core.models import Finding, Severity, CheckStatus
+from core.security import validate_device_serial, validate_package_name
 from engines.dynamic.adb_client import ADBBridge
 
 class IntentFuzzerEngine:
     def __init__(self, package_name: str, device_id: str = None):
-        self.package_name = package_name
-        self.device_id = device_id
+        self.package_name = validate_package_name(package_name)
+        self.device_id = validate_device_serial(device_id)
         self.adb = ADBBridge()
 
     def _adb_exec(self, shell_cmd: str) -> str:

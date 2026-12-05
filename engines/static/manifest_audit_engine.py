@@ -126,6 +126,40 @@ class ManifestAuditEngine:
 
         # 5. FileProvider paths inspection in res/xml/
         findings.extend(self._audit_file_providers(app, pkg))
+        # 6. Layout XML keyboard input caching checks
+        findings.extend(self._audit_layout_keyboard_caching())
+        return findings
+
+    def _audit_layout_keyboard_caching(self) -> List[Finding]:
+        findings: List[Finding] = []
+        sensitive_hint = re.compile(r"(password|pin|otp|cvv|card_number|ssn|secret)", re.IGNORECASE)
+        safe_input_types = ("textPassword", "numberPassword", "textVisiblePassword", "textWebPassword", "textNoSuggestions")
+        try:
+            with zipfile.ZipFile(self.apk_path, "r") as zf:
+                layout_files = [n for n in zf.namelist() if n.startswith("res/layout") and n.endswith(".xml")]
+                for lf in layout_files:
+                    raw = zf.read(lf).decode("latin-1", errors="ignore")
+                    if "EditText" not in raw:
+                        continue
+                    for block in re.findall(r"<[^>]*EditText[\s\S]{0,600}?>", raw):
+                        if sensitive_hint.search(block) and not any(st in block for st in safe_input_types):
+                            findings.append(Finding(
+                                check_id="STA-STOR-KEYBOARD",
+                                title=f"Sensitive Input Field May Allow Keyboard Caching: {lf}",
+                                category="MASVS-STORAGE",
+                                tab_index=2,
+                                severity=Severity.LOW,
+                                status=CheckStatus.NEEDS_REVIEW,
+                                automation_level=AutomationLevel.ASSISTED,
+                                source_file=lf,
+                                cwe_id="CWE-524",
+                                description="EditText referencing sensitive keywords lacks textPassword/numberPassword/textNoSuggestions inputType attributes.",
+                                evidence=f"Layout: {lf}",
+                                remediation="Set android:inputType='textPassword|textNoSuggestions' or 'numberPassword' on sensitive fields.",
+                            ))
+                            break
+        except (OSError, zipfile.BadZipFile):
+            pass
         return findings
 
     def _audit_file_providers(self, app: ET.Element, pkg: str) -> List[Finding]:

@@ -4,6 +4,7 @@ import time
 import subprocess
 from typing import List, Dict, Any, Optional, Set
 from core.models import AnalysisType, Finding, Severity, CheckStatus
+from core.security import validate_device_serial, validate_package_name
 from engines.dynamic.adb_client import ADBBridge
 
 
@@ -19,8 +20,8 @@ class RuntimeVerificationEngine:
     """
 
     def __init__(self, package_name: str, device_id: Optional[str] = None):
-        self.package_name = package_name
-        self.device_id = device_id
+        self.package_name = validate_package_name(package_name)
+        self.device_id = validate_device_serial(device_id)
         self.adb = ADBBridge()
         self.token_regex = re.compile(
             r"(?i)(?:bearer\s+[a-zA-Z0-9_\-\.]{20,}|ey[A-Za-z0-9_-]{10,}\.ey[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}|session[_\-]?(?:id|token)[\s\"':=]+([a-zA-Z0-9_\-]{16,}))"

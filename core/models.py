@@ -131,8 +131,8 @@ class AuditSession(BaseModel):
     permissions: List[Dict[str, Any]] = Field(default_factory=list)
     completion_status: str = "completed"
     assessment_profile: str = "standard"
-    report_version: str = "1.0"
-    tool_version: str = "TIR Auditor v3.0-enterprise"
+    report_version: str = "1.0.0"
+    tool_version: str = "TIR Auditor v1.0.0"
     coverage_summary: Dict[str, Any] = Field(default_factory=dict)
     device_compatibility: Dict[str, Any] = Field(default_factory=dict)
 

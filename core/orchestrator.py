@@ -36,9 +36,10 @@ from engines.static.supply_chain_engine import SupplyChainEngine
 
 
 class TIROrchestrator:
-    def __init__(self, apk_path: str, template_dir: str = None, profile: str = "standard"):
+    def __init__(self, apk_path: str, template_dir: str = None, profile: str = "standard", online_cve: bool = False):
         self.apk_path = apk_path
         self.profile = profile
+        self.online_cve = online_cve
         
         # Resolve absolute template path relative to project root
         if template_dir is None:
@@ -231,7 +232,7 @@ class TIROrchestrator:
         findings.extend(self.manifest_audit.audit())
         if self.profile != "quick":
             findings.extend(self.dex_analyzer.audit())
-        findings.extend(self.supply_chain.audit())
+        findings.extend(self.supply_chain.audit(online_cve=self.online_cve))
 
         self.intake_inventory = IntakeEngine.build_attack_surface_inventory(
             self.apk_path,
@@ -258,7 +259,14 @@ class TIROrchestrator:
             stream.write("\n")
         return output_path
 
-    def generate_pdf_report(self, session: AuditSession, output_pdf_path: str, redact: bool = False):
+    def generate_pdf_report(
+        self,
+        session: AuditSession,
+        output_pdf_path: str,
+        redact: bool = False,
+        baseline_path: str = None,
+        history_entries: list = None,
+    ):
         """Populates APK metadata, certificate info, permissions, and renders to PDF/HTML."""
         template = self.env.get_template("report_base.html")
 
@@ -322,11 +330,24 @@ class TIROrchestrator:
             "scheduled": [f for f in session.findings if (f.status == CheckStatus.NEEDS_REVIEW or f.severity == Severity.LOW) and not (f.status == CheckStatus.NEEDS_REVIEW and f.severity in (Severity.CRITICAL, Severity.HIGH))]
         }
 
+        baseline_summary = None
+        if baseline_path:
+            from reporting.exporters import compare_baseline
+            states, fixed = compare_baseline(session.findings, baseline_path)
+            baseline_summary = {
+                "new": sum(1 for v in states.values() if v == "New"),
+                "regressed": sum(1 for v in states.values() if v == "Regressed"),
+                "fixed": len(fixed) + sum(1 for v in states.values() if v == "Fixed"),
+                "unchanged": sum(1 for v in states.values() if v == "Unchanged"),
+            }
+
         html_content = template.render(
             session=session,
             counts=counts,
             roadmap=roadmap,
             coverage_matrix=coverage_matrix,
+            baseline_summary=baseline_summary,
+            history_entries=history_entries or [],
             regulatory_summary=build_regulatory_summary(session.findings),
             regulatory_disclaimer=load_regulatory_catalog().get("disclaimer"),
             tool_version=session.tool_version,

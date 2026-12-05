@@ -3,6 +3,8 @@ import datetime
 import hashlib
 import json
 import re
+import urllib.error
+import urllib.request
 import uuid
 import zipfile
 from pathlib import Path
@@ -28,6 +30,12 @@ _OFFLINE_ADVISORIES: Dict[str, Dict[str, Any]] = {
         "severity": Severity.HIGH,
         "summary": "Legacy OkHttp 2.x branch is unmaintained and exposed to certificate pinning bypass issues.",
     },
+    "com.squareup.retrofit2:retrofit": {
+        "fixed_below": (2, 5, 0),
+        "cves": ["CVE-2018-1000850"],
+        "severity": Severity.HIGH,
+        "summary": "Retrofit < 2.5.0 allowed path traversal via unvalidated @Path parameters.",
+    },
     "com.google.code.gson:gson": {
         "fixed_below": (2, 8, 9),
         "cves": ["CVE-2022-25647"],
@@ -41,10 +49,52 @@ _OFFLINE_ADVISORIES: Dict[str, Dict[str, Any]] = {
         "summary": "Older Apache Cordova Android versions allowed bridge/allow-list bypasses.",
     },
     "com.fasterxml.jackson.core:jackson-databind": {
-        "fixed_below": (2, 13, 4),
-        "cves": ["CVE-2022-42003"],
+        "fixed_below": (2, 14, 0),
+        "cves": ["CVE-2022-42003", "CVE-2022-42004"],
         "severity": Severity.HIGH,
         "summary": "Older Jackson Databind versions had deep-nesting / polymorphic deserialization issues.",
+    },
+    "org.bouncycastle:bcprov-jdk15on": {
+        "fixed_below": (1, 70, 0),
+        "cves": ["CVE-2020-28052"],
+        "severity": Severity.HIGH,
+        "summary": "Older BouncyCastle releases had OpenBSDBCrypt / ASN.1 parsing weaknesses.",
+    },
+    "com.google.protobuf:protobuf-java": {
+        "fixed_below": (3, 21, 7),
+        "cves": ["CVE-2022-3171"],
+        "severity": Severity.MEDIUM,
+        "summary": "Protobuf-java < 3.21.7 was susceptible to parsing DoS on crafted untrusted payloads.",
+    },
+    "commons-io:commons-io": {
+        "fixed_below": (2, 7, 0),
+        "cves": ["CVE-2021-29425"],
+        "severity": Severity.MEDIUM,
+        "summary": "Commons IO < 2.7 had FileNameUtils.normalize path traversal edge cases.",
+    },
+    "org.yaml:snakeyaml": {
+        "fixed_below": (2, 0, 0),
+        "cves": ["CVE-2022-1471"],
+        "severity": Severity.HIGH,
+        "summary": "SnakeYAML < 2.0 permitted unsafe constructor deserialization by default.",
+    },
+    "com.alibaba:fastjson": {
+        "fixed_below": (1, 2, 83),
+        "cves": ["CVE-2022-25845"],
+        "severity": Severity.CRITICAL,
+        "summary": "Fastjson < 1.2.83 allowed AutoType deserialization bypasses.",
+    },
+    "io.netty:netty-codec-http": {
+        "fixed_below": (4, 1, 100),
+        "cves": ["CVE-2023-44487"],
+        "severity": Severity.MEDIUM,
+        "summary": "Older Netty HTTP/2 codec versions were vulnerable to rapid-reset DoS.",
+    },
+    "net.zetetic:android-database-sqlcipher": {
+        "fixed_below": (4, 5, 0),
+        "cves": ["CVE-2022-35737"],
+        "severity": Severity.MEDIUM,
+        "summary": "Older SQLCipher builds embedded older SQLite engines with memory-safety fixes in newer releases.",
     },
 }
 
@@ -161,7 +211,40 @@ class SupplyChainEngine:
 
         return components
 
-    def audit(self) -> List[Finding]:
+    @staticmethod
+    def query_osv_batch(components: List[Dict[str, Any]], timeout: int = 6) -> Dict[str, List[str]]:
+        """Optional online OSV.dev batch lookup for versioned Maven coordinates; fails softly offline."""
+        versioned = [
+            c for c in components
+            if c.get("version") and ":" in str(c.get("name", ""))
+        ][:100]
+        if not versioned:
+            return {}
+        payload = json.dumps({
+            "queries": [
+                {"package": {"name": c["name"], "ecosystem": "Maven"}, "version": c["version"]}
+                for c in versioned
+            ]
+        }).encode("utf-8")
+        req = urllib.request.Request(
+            "https://api.osv.dev/v1/querybatch",
+            data=payload,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                data = json.loads(resp.read(1048576).decode("utf-8", errors="replace"))
+        except Exception:
+            return {}
+        matches: Dict[str, List[str]] = {}
+        for comp, res in zip(versioned, data.get("results", [])):
+            vulns = [v.get("id") for v in (res or {}).get("vulns", []) if isinstance(v, dict) and v.get("id")]
+            if vulns:
+                matches[f"{comp['name']}:{comp['version']}"] = vulns
+        return matches
+
+    def audit(self, online_cve: bool = False) -> List[Finding]:
         components = self.collect_components()
         findings: List[Finding] = []
         if not components:
@@ -182,37 +265,49 @@ class SupplyChainEngine:
                 remediation="Ensure tracker SDK initialization respects user consent and strips sensitive PII payloads.",
             ))
 
+        osv_hits = self.query_osv_batch(components) if online_cve else {}
+        seen_cve_components: set[str] = set()
+
         # Conservative CVE / Outdated version correlation
         for comp in components:
             advisory = _OFFLINE_ADVISORIES.get(comp["name"])
-            if not advisory:
-                continue
+            comp_key = f"{comp['name']}:{comp.get('version') or 'unknown'}"
+            online_ids = osv_hits.get(comp_key, [])
             ver_tuple = _parse_version_tuple(comp.get("version"))
-            if ver_tuple and ver_tuple < advisory["fixed_below"]:
-                findings.append(Finding(
-                    check_id="STA-SUPPLY-CVE",
-                    title=f"Dependency Risk (Outdated Version): {comp['name']} {comp['version']}",
-                    category="Supply Chain and Third-party SDKs",
-                    tab_index=12,
-                    severity=advisory["severity"],
-                    status=CheckStatus.NEEDS_REVIEW,
-                    automation_level=AutomationLevel.ASSISTED,
-                    confidence=Confidence.MEDIUM,
-                    affected_component=f"{comp['name']}:{comp['version']}",
-                    source_file=comp["provenance"],
-                    description=(
-                        f"{advisory['summary']} Vulnerable dependency versions indicate dependency risk and require "
-                        "reachability validation rather than automatic classification as an exploitable app vulnerability."
-                    ),
-                    evidence=(
-                        f"Component: {comp['name']}\nDetected Version: {comp['version']}\n"
-                        f"Advisory CVEs: {', '.join(advisory['cves'])}\n"
-                        f"Recommended Minimum Version: {'.'.join(map(str, advisory['fixed_below']))}\n"
-                        f"Advisory DB Timestamp: {VULN_DB_TIMESTAMP}"
-                    ),
-                    remediation=f"Upgrade {comp['name']} to >= {'.'.join(map(str, advisory['fixed_below']))} and verify reachability.",
-                    metadata={"cves": advisory["cves"], "vuln_db_timestamp": VULN_DB_TIMESTAMP},
-                ))
+            offline_hit = bool(advisory and ver_tuple and ver_tuple < advisory["fixed_below"])
+            if not offline_hit and not online_ids:
+                continue
+            if comp_key in seen_cve_components:
+                continue
+            seen_cve_components.add(comp_key)
+            cves = sorted(set((advisory["cves"] if offline_hit else []) + online_ids))
+            sev = advisory["severity"] if offline_hit else Severity.MEDIUM
+            summary = advisory["summary"] if offline_hit else "OSV advisory database reported known vulnerabilities for this dependency version."
+            rec_ver = ".".join(map(str, advisory["fixed_below"])) if offline_hit else "latest patched release"
+            findings.append(Finding(
+                check_id="STA-SUPPLY-CVE",
+                title=f"Dependency Risk (Outdated Version): {comp['name']} {comp.get('version') or ''}".strip(),
+                category="Supply Chain and Third-party SDKs",
+                tab_index=12,
+                severity=sev,
+                status=CheckStatus.NEEDS_REVIEW,
+                automation_level=AutomationLevel.ASSISTED,
+                confidence=Confidence.MEDIUM,
+                affected_component=comp_key,
+                source_file=comp["provenance"],
+                description=(
+                    f"{summary} Vulnerable dependency versions indicate dependency risk and require "
+                    "reachability validation rather than automatic classification as an exploitable app vulnerability."
+                ),
+                evidence=(
+                    f"Component: {comp['name']}\nDetected Version: {comp.get('version') or 'unknown'}\n"
+                    f"Advisory IDs: {', '.join(cves)}\n"
+                    f"Recommended Minimum Version: {rec_ver}\n"
+                    f"Advisory DB Timestamp: {VULN_DB_TIMESTAMP}"
+                ),
+                remediation=f"Upgrade {comp['name']} to >= {rec_ver} and verify reachability.",
+                metadata={"cves": cves, "vuln_db_timestamp": VULN_DB_TIMESTAMP, "online_osv": bool(online_ids)},
+            ))
 
         return findings
 
@@ -226,7 +321,7 @@ class SupplyChainEngine:
             "version": 1,
             "metadata": {
                 "timestamp": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                "tools": [{"vendor": "TIR", "name": "TIR SupplyChainEngine", "version": "3.0.0"}],
+                "tools": [{"vendor": "TIR", "name": "TIR SupplyChainEngine", "version": "1.0.0"}],
                 "component": {
                     "type": "application",
                     "name": package_name or app_name,
@@ -267,7 +362,7 @@ class SupplyChainEngine:
             "documentNamespace": doc_ns,
             "creationInfo": {
                 "created": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                "creators": ["Tool: TIR-3.0.0"],
+                "creators": ["Tool: TIR-1.0.0"],
                 "comment": f"Advisory DB timestamp: {VULN_DB_TIMESTAMP}",
             },
             "packages": [

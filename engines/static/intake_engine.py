@@ -1,6 +1,8 @@
 """APK, Split APK (.apks/.xapk/directory), and Android App Bundle (.aab) intake & attack-surface inventory."""
 import hashlib
 import os
+import re
+import shutil
 import tempfile
 import zipfile
 from pathlib import Path
@@ -8,6 +10,7 @@ from typing import Any, Dict, List, Optional
 import xml.etree.ElementTree as ET
 
 from core.models import AnalysisType, CheckStatus, Confidence, Finding, Severity
+from core.security import safe_run_command
 from engines.static.metadata_extractor import APKMetadataExtractor
 
 
@@ -79,12 +82,38 @@ class IntakeEngine:
                 }
 
         if suffix == ".aab":
+            container_256 = self._sha256_file(str(path))
+            container_512 = self._sha512_file(str(path))
+            bundletool_bin = shutil.which("bundletool")
+            if bundletool_bin and temp_dir:
+                apks_out = os.path.join(temp_dir, "universal.apks")
+                res = safe_run_command([
+                    bundletool_bin,
+                    "build-apks",
+                    "--bundle", str(path),
+                    "--output", apks_out,
+                    "--mode=universal",
+                ], timeout=120)
+                if res.returncode == 0 and os.path.isfile(apks_out):
+                    with zipfile.ZipFile(apks_out, "r") as zf:
+                        apk_members = sorted(m for m in zf.namelist() if m.lower().endswith(".apk"))
+                        if apk_members:
+                            extracted_apk = os.path.join(temp_dir, os.path.basename(apk_members[0]))
+                            with open(extracted_apk, "wb") as out_f:
+                                out_f.write(zf.read(apk_members[0]))
+                            return {
+                                "package_type": "Android App Bundle (AAB via bundletool)",
+                                "primary_apk": extracted_apk,
+                                "split_apks": apk_members,
+                                "container_sha256": container_256,
+                                "container_sha512": container_512,
+                            }
             return {
                 "package_type": "Android App Bundle (AAB)",
                 "primary_apk": None,
                 "split_apks": [],
-                "container_sha256": self._sha256_file(str(path)),
-                "container_sha512": self._sha512_file(str(path)),
+                "container_sha256": container_256,
+                "container_sha512": container_512,
             }
 
         return {
@@ -116,6 +145,13 @@ class IntakeEngine:
             info["network_security_configs"] = sorted(n for n in names if "network_security_config" in n.lower())
             if any(n.startswith("META-INF/") and n.upper().endswith((".RSA", ".DSA", ".EC")) for n in names):
                 info["signing_schemes"].append("JAR/v1")
+            if "base/manifest/AndroidManifest.xml" in names:
+                raw_pb = zf.read("base/manifest/AndroidManifest.xml").decode("latin-1", errors="ignore")
+                perms = sorted(set(re.findall(r"android\.permission\.[A-Z0-9_]+", raw_pb)))
+                pkgs = re.findall(r"[a-z][a-z0-9_]*(?:\.[a-z0-9_]+){2,}", raw_pb)
+                info["permissions"] = perms
+                if pkgs:
+                    info["inferred_package_name"] = pkgs[0]
         return info
 
     @staticmethod

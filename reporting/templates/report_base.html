@@ -259,6 +259,41 @@
     </div>
     {% endif %}
 
+    {% if baseline_summary or history_entries %}
+    <div class="tab-section">
+      <div class="tab-header" onclick="toggleAccordion(this)">
+        <span>Regression Baseline &amp; Assessment History</span>
+        <span>▼</span>
+      </div>
+      <div class="tab-content">
+        {% if baseline_summary %}
+        <div class="meta-grid" style="margin-top:0;margin-bottom:12px;">
+          <div class="meta-item"><strong>New:</strong> {{ baseline_summary.new }}</div>
+          <div class="meta-item"><strong>Regressed:</strong> {{ baseline_summary.regressed }}</div>
+          <div class="meta-item"><strong>Fixed:</strong> {{ baseline_summary.fixed }}</div>
+          <div class="meta-item"><strong>Unchanged:</strong> {{ baseline_summary.unchanged }}</div>
+        </div>
+        {% endif %}
+        {% if history_entries %}
+        <table class="perm-table">
+          <thead><tr><th>Session ID</th><th>Timestamp</th><th>Version</th><th>Status</th><th>Findings (Fail)</th></tr></thead>
+          <tbody>
+            {% for h in history_entries %}
+            <tr>
+              <td><code>{{ h.session_id }}</code></td>
+              <td>{{ h.timestamp }}</td>
+              <td>{{ h.version_name or 'N/A' }} (v{{ h.report_version or '1.0' }})</td>
+              <td>{{ h.completion_status or 'completed' }}</td>
+              <td>{{ h.total_findings }} ({{ h.fail_count }} Fail)</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        {% endif %}
+      </div>
+    </div>
+    {% endif %}
+
     {% if session.ai_analysis %}
     <div class="tab-section">
       <div class="tab-header" onclick="toggleAccordion(this)"><span>AI-Assisted Evidence Analysis Summary (Advisory)</span><span>▼</span></div>

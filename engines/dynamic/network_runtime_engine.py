@@ -2,11 +2,12 @@
 import subprocess
 from typing import List
 from core.models import Finding, Severity, CheckStatus
+from core.security import validate_device_serial, validate_package_name
 
 class NetworkRuntimeEngine:
     def __init__(self, package_name: str, device_id: str = None):
-        self.package_name = package_name
-        self.device_id = device_id
+        self.package_name = validate_package_name(package_name)
+        self.device_id = validate_device_serial(device_id)
 
     def _adb_exec(self, shell_cmd: str) -> str:
         cmd = ["adb"]

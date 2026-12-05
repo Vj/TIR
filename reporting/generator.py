@@ -9,7 +9,7 @@ from core.models import AuditSession, CheckStatus, Severity
 from core.regulatory import build_regulatory_summary, load_regulatory_catalog
 from core.security import redact_findings
 from core.test_cases import compute_workspace_coverage_matrix
-from reporting.exporters import export_findings
+from reporting.exporters import compare_baseline, export_findings
 
 
 class ReportGenerator:
@@ -23,7 +23,13 @@ class ReportGenerator:
             autoescape=select_autoescape(["html", "xml"]),
         )
 
-    def render_html(self, session: AuditSession, redact: bool = False) -> str:
+    def render_html(
+        self,
+        session: AuditSession,
+        redact: bool = False,
+        baseline_path: Optional[str] = None,
+        history_entries: Optional[list] = None,
+    ) -> str:
         findings = list(redact_findings(session.findings) if redact else session.findings)
         render_session = session.model_copy(update={"findings": findings})
         counts = {
@@ -40,6 +46,16 @@ class ReportGenerator:
             elif f.status == CheckStatus.PASS:
                 counts["Pass"] += 1
 
+        baseline_summary = None
+        if baseline_path:
+            states, fixed = compare_baseline(findings, baseline_path)
+            baseline_summary = {
+                "new": sum(1 for v in states.values() if v == "New"),
+                "regressed": sum(1 for v in states.values() if v == "Regressed"),
+                "fixed": len(fixed) + sum(1 for v in states.values() if v == "Fixed"),
+                "unchanged": sum(1 for v in states.values() if v == "Unchanged"),
+            }
+
         coverage_matrix = compute_workspace_coverage_matrix(findings)
         roadmap = {
             "immediate": [f for f in findings if f.severity in (Severity.CRITICAL, Severity.HIGH) and f.status in (CheckStatus.FAIL, CheckStatus.NEEDS_REVIEW)],
@@ -52,6 +68,8 @@ class ReportGenerator:
             counts=counts,
             roadmap=roadmap,
             coverage_matrix=coverage_matrix,
+            baseline_summary=baseline_summary,
+            history_entries=history_entries or [],
             regulatory_summary=build_regulatory_summary(findings),
             regulatory_disclaimer=load_regulatory_catalog().get("disclaimer"),
             tool_version=render_session.tool_version,
@@ -65,6 +83,7 @@ class ReportGenerator:
         output_format: str = "html",
         baseline_path: Optional[str] = None,
         redact: bool = False,
+        history_entries: Optional[list] = None,
     ) -> str:
         output_path = os.path.abspath(output_path)
         os.makedirs(os.path.dirname(output_path) or ".", exist_ok=True)
@@ -73,7 +92,12 @@ class ReportGenerator:
             export_findings(session.findings, output_path, fmt, baseline_path=baseline_path, redact=redact)
             return output_path
 
-        html_out = self.render_html(session, redact=redact)
+        html_out = self.render_html(
+            session,
+            redact=redact,
+            baseline_path=baseline_path,
+            history_entries=history_entries,
+        )
         if fmt == "html" or output_path.lower().endswith(".html"):
             Path(output_path).write_text(html_out, encoding="utf-8")
             return output_path

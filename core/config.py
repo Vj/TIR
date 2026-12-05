@@ -4,10 +4,12 @@ from typing import Any, Dict
 import yaml
 
 
+VERSION = "1.0.0"
+VERSION_BANNER = f"TIR – Test, Inspection & Reporting – Version {VERSION}"
 DEFAULT_SETTINGS_PATH = Path(__file__).resolve().parents[1] / "config" / "settings.yaml"
 
 _FALLBACK_SETTINGS: Dict[str, Any] = {
-    "tool": {"name": "TIR", "version": "3.0.0-enterprise"},
+    "tool": {"name": "TIR", "version": VERSION, "banner": VERSION_BANNER},
     "limits": {
         "max_apk_bytes": 524_288_000,
         "max_zip_entry_bytes": 67_108_864,

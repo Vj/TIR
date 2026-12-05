@@ -62,11 +62,28 @@ class APISecurityEngine:
         debug_routes: List[str] = []
         query_auth_params: List[str] = []
 
-        # Check securitySchemes for apiKey in query
+        # Check securitySchemes for apiKey in query and OAuth2 flow weaknesses
         sec_defs = (spec.get("components") or {}).get("securitySchemes") or spec.get("securityDefinitions") or {}
+        oauth_issues: List[str] = []
         for scheme_name, scheme_cfg in sec_defs.items():
-            if isinstance(scheme_cfg, dict) and scheme_cfg.get("type") == "apiKey" and scheme_cfg.get("in") == "query":
+            if not isinstance(scheme_cfg, dict):
+                continue
+            if scheme_cfg.get("type") == "apiKey" and scheme_cfg.get("in") == "query":
                 query_auth_params.append(f"{scheme_name} (param={scheme_cfg.get('name')})")
+            if scheme_cfg.get("type") == "oauth2":
+                flows = scheme_cfg.get("flows") or {}
+                if "implicit" in flows or scheme_cfg.get("flow") == "implicit":
+                    oauth_issues.append(f"{scheme_name}: deprecated OAuth2 implicit flow")
+                for flow_name, flow_cfg in flows.items():
+                    if isinstance(flow_cfg, dict):
+                        for url_key in ("authorizationUrl", "tokenUrl"):
+                            u = str(flow_cfg.get(url_key, ""))
+                            if u.lower().startswith("http://"):
+                                oauth_issues.append(f"{scheme_name}.{flow_name}: cleartext {url_key} ({u})")
+
+        mass_assign_routes: List[str] = []
+        upload_routes: List[str] = []
+        sensitive_fields = {"role", "roles", "isadmin", "is_admin", "admin", "balance", "credit", "status", "verified"}
 
         for route, methods in paths.items():
             if not isinstance(methods, dict):
@@ -80,6 +97,18 @@ class APISecurityEngine:
                     op_sec = op.get("security")
                     if op_sec == [] or (op_sec is None and not global_sec):
                         unauth_ops.append(f"{method.upper()} {route}")
+                    req_body = (op.get("requestBody") or {}).get("content") or {}
+                    if "multipart/form-data" in req_body:
+                        upload_routes.append(f"{method.upper()} {route}")
+                    for media_cfg in req_body.values():
+                        schema = (media_cfg or {}).get("schema") or {}
+                        props = schema.get("properties") or {}
+                        flagged_props = [
+                            p for p, pcfg in props.items()
+                            if p.lower() in sensitive_fields and not (isinstance(pcfg, dict) and pcfg.get("readOnly") is True)
+                        ]
+                        if flagged_props:
+                            mass_assign_routes.append(f"{method.upper()} {route}: {', '.join(flagged_props)}")
 
         if query_auth_params:
             findings.append(Finding(
@@ -124,6 +153,53 @@ class APISecurityEngine:
                 description="Sensitive administrative, documentation, or GraphQL routes were found in the API specification.",
                 evidence="\n".join(debug_routes[:20]),
                 remediation="Disable Swagger/API docs and introspection in production environments.",
+            ))
+
+        if oauth_issues:
+            findings.append(Finding(
+                check_id="API-OAUTH-01",
+                title="OAuth2 Configuration Weaknesses in API Specification",
+                category="Backend API and Server-side Testing",
+                tab_index=11,
+                severity=Severity.HIGH,
+                status=CheckStatus.FAIL,
+                source_file=str(Path(spec_path).name),
+                cwe_id="CWE-345",
+                description="OAuth2 specification relies on deprecated implicit flow or cleartext authorization/token endpoints.",
+                evidence="\n".join(oauth_issues),
+                remediation="Use Authorization Code Flow with PKCE over HTTPS.",
+            ))
+
+        if mass_assign_routes:
+            findings.append(Finding(
+                check_id="API-MASS-01",
+                title="Potential Mass Assignment Fields in Request Schemas",
+                category="Backend API and Server-side Testing",
+                tab_index=11,
+                severity=Severity.MEDIUM,
+                status=CheckStatus.NEEDS_REVIEW,
+                automation_level=AutomationLevel.ASSISTED,
+                source_file=str(Path(spec_path).name),
+                cwe_id="CWE-915",
+                description="Privileged or state-sensitive fields appear writable in API request schemas.",
+                evidence="\n".join(mass_assign_routes[:20]),
+                remediation="Use strict DTO allow-lists server-side and mark privileged fields readOnly in OpenAPI.",
+            ))
+
+        if upload_routes:
+            findings.append(Finding(
+                check_id="API-UPLOAD-01",
+                title="File Upload Endpoints Identified for Validation",
+                category="Backend API and Server-side Testing",
+                tab_index=11,
+                severity=Severity.LOW,
+                status=CheckStatus.NEEDS_REVIEW,
+                automation_level=AutomationLevel.ASSISTED,
+                source_file=str(Path(spec_path).name),
+                cwe_id="CWE-434",
+                description="Multipart file upload endpoints require verification of MIME, magic bytes, file size caps, and isolated storage.",
+                evidence="\n".join(upload_routes[:20]),
+                remediation="Validate uploaded file signatures, size limits, and store files outside webroots with randomized names.",
             ))
 
         return findings

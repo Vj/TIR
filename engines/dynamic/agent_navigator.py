@@ -5,11 +5,12 @@ import json
 import subprocess
 import xml.etree.ElementTree as ET
 from typing import List, Dict, Any, Optional
+from core.security import validate_device_serial, validate_package_name
 
 class AgentNavigator:
     def __init__(self, package_name: str, device_id: Optional[str] = None, evidence_dir: str = "reporting/evidence"):
-        self.package_name = package_name
-        self.device_id = device_id
+        self.package_name = validate_package_name(package_name)
+        self.device_id = validate_device_serial(device_id)
         self.evidence_dir = os.path.abspath(evidence_dir)
         os.makedirs(self.evidence_dir, exist_ok=True)
         self.execution_path: List[Dict[str, Any]] = []

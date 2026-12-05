@@ -4,11 +4,12 @@ import time
 import re
 from typing import List, Dict, Any, Set
 from core.models import AnalysisType, Finding, Severity, CheckStatus, Confidence
+from core.security import validate_device_serial, validate_package_name
 
 class ComponentAuditEngine:
     def __init__(self, package_name: str, device_id: str = None):
-        self.package_name = package_name
-        self.device_id = device_id
+        self.package_name = validate_package_name(package_name)
+        self.device_id = validate_device_serial(device_id)
 
     def _adb_exec(self, cmd_args: List[str]) -> str:
         cmd = ["adb"]

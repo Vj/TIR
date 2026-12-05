@@ -152,6 +152,63 @@ class DexAnalyzer:
                         remediation="Generate a fresh cryptographic random IV per encryption operation using SecureRandom.",
                     ),
                 )
+
+        # 4. Hardcoded symmetric key bytes hint (SecretKeySpec near getBytes without KeyGenerator/AndroidKeyStore)
+        for m in re.finditer(r'SecretKeySpec', data):
+            window = data[max(0, m.start() - 400):min(len(data), m.end() + 200)]
+            if "getBytes" in window and "KeyGenerator" not in window and "AndroidKeyStore" not in window:
+                cls_name, m_name = self._extract_context(data, m.start())
+                if self._is_ignored_class(cls_name):
+                    continue
+                self._add_unique(
+                    findings, seen, ("hardcoded_key", cls_name),
+                    Finding(
+                        check_id="STA-DEX-CRYPTO",
+                        title="Potential Hardcoded Symmetric Key Material (SecretKeySpec)",
+                        category="MASVS-CRYPTO",
+                        tab_index=3,
+                        severity=Severity.HIGH,
+                        status=CheckStatus.NEEDS_REVIEW,
+                        automation_level=AutomationLevel.ASSISTED,
+                        source_file=dex_name,
+                        class_name=cls_name,
+                        method_name=m_name,
+                        cwe_id="CWE-321",
+                        description="SecretKeySpec is referenced near String.getBytes() without KeyGenerator or AndroidKeyStore.",
+                        evidence=f"File: {dex_name} | Class: {cls_name or 'Unknown'} | Method: {m_name or 'Unknown'}",
+                        remediation="Generate and store symmetric keys inside AndroidKeyStore rather than deriving them from hardcoded strings.",
+                    ),
+                )
+
+        # 5. AndroidKeyStore KeyGenParameterSpec key rotation / user-auth binding hints
+        if "KeyGenParameterSpec$Builder" in data:
+            pos = data.find("KeyGenParameterSpec$Builder")
+            cls_name, m_name = self._extract_context(data, pos)
+            if not self._is_ignored_class(cls_name):
+                missing_opts = []
+                if "setUserAuthenticationRequired" not in data:
+                    missing_opts.append("setUserAuthenticationRequired")
+                if "setKeyValidityForOriginationEnd" not in data and "setKeyValidityEnd" not in data:
+                    missing_opts.append("key rotation / validity window")
+                if missing_opts:
+                    self._add_unique(
+                        findings, seen, ("keystore_spec", cls_name),
+                        Finding(
+                            check_id="AND-CRYP-02",
+                            title="AndroidKeyStore KeyGenParameterSpec Hardening Review",
+                            category="MASVS-CRYPTO",
+                            tab_index=3,
+                            severity=Severity.LOW,
+                            status=CheckStatus.NEEDS_REVIEW,
+                            automation_level=AutomationLevel.ASSISTED,
+                            source_file=dex_name,
+                            class_name=cls_name,
+                            method_name=m_name,
+                            description="KeyGenParameterSpec.Builder detected without explicit user-authentication binding or key validity/rotation limits.",
+                            evidence=f"File: {dex_name} | Missing options: {', '.join(missing_opts)}",
+                            remediation="Configure setUserAuthenticationRequired(true) for sensitive keys and enforce key validity/rotation policies.",
+                        ),
+                    )
         return findings
 
     def _audit_deserialization_and_fileops(self, dex_name: str, data: str, seen: set[tuple]) -> List[Finding]:
@@ -254,6 +311,32 @@ class DexAnalyzer:
                     remediation="Avoid copying credentials/OTPs to clipboard or mark ClipData extras with EXTRA_IS_SENSITIVE on Android 13+.",
                 ),
             )
+
+        # Refresh token / remember-me persistence in unencrypted SharedPreferences indicator
+        if "SharedPreferences" in data and "EncryptedSharedPreferences" not in data:
+            token_markers = [t for t in ("refresh_token", "remember_me", "session_token", "auth_token") if t in data.lower()]
+            if token_markers:
+                pos = data.find("SharedPreferences")
+                cls_name, m_name = self._extract_context(data, pos)
+                self._add_unique(
+                    findings, seen, ("auth_session_prefs", dex_name, cls_name),
+                    Finding(
+                        check_id="STA-DEX-AUTH",
+                        title="Session / Refresh Token Keys Co-located With SharedPreferences",
+                        category="MASVS-AUTH",
+                        tab_index=4,
+                        severity=Severity.MEDIUM,
+                        status=CheckStatus.NEEDS_REVIEW,
+                        automation_level=AutomationLevel.ASSISTED,
+                        source_file=dex_name,
+                        class_name=cls_name,
+                        method_name=m_name,
+                        cwe_id="CWE-522",
+                        description="Session, refresh-token, or remember-me keys appear alongside standard SharedPreferences without EncryptedSharedPreferences.",
+                        evidence=f"File: {dex_name} | Markers: {', '.join(token_markers)}",
+                        remediation="Persist session and refresh tokens inside EncryptedSharedPreferences backed by AndroidKeyStore and clear on logout.",
+                    ),
+                )
 
         if "setWebContentsDebuggingEnabled" in data:
             pos = data.find("setWebContentsDebuggingEnabled")
