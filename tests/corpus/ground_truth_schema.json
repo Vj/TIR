@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "description": "Ground-truth benchmark specification for TIR precision/recall QA across vulnerable & hardened APKs.",
+  "benchmarks": [
+    {
+      "app_id": "diva-android",
+      "package_name": "jakhar.aseem.diva",
+      "expected_check_ids": ["AND-RECON-02", "AND-RECON-04", "AND-PLAT-08", "STA-033"],
+      "unexpected_check_ids": []
+    },
+    {
+      "app_id": "insecurebankv2",
+      "package_name": "com.android.insecurebankv2",
+      "expected_check_ids": ["AND-CRYP-01", "AND-NETW-01", "AND-PLAT-08", "AND-LOGM-03"],
+      "unexpected_check_ids": []
+    },
+    {
+      "app_id": "uncrackable-l1",
+      "package_name": "owasp.mstg.uncrackable1",
+      "expected_check_ids": ["AND-RESL-01", "AND-RESL-02"],
+      "unexpected_check_ids": []
+    },
+    {
+      "app_id": "injured-android",
+      "package_name": "b3nac.injuredandroid",
+      "expected_check_ids": ["AND-PLAT-08", "STA-CLOUD-FIREBASE"],
+      "unexpected_check_ids": []
+    },
+    {
+      "app_id": "ovaa",
+      "package_name": "oversecured.ovaa",
+      "expected_check_ids": ["AND-PLAT-08", "STA-DEX-FILEOPS"],
+      "unexpected_check_ids": []
+    }
+  ]
+}

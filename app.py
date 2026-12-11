@@ -19,6 +19,7 @@ from core.standards import enrich_findings
 from core.test_cases import compute_workspace_coverage_matrix, get_central_test_case_library
 from core.validation import classify_findings_lifecycle, update_finding_validation
 from engines.api.api_security_engine import APISecurityEngine
+from engines.api.openapi_generator import OpenAPISkeletonGenerator
 from engines.dynamic.adb_client import ADBBridge
 from engines.dynamic.component_audit_engine import ComponentAuditEngine
 from engines.dynamic.deeplink_runtime_engine import DeepLinkRuntimeEngine
@@ -39,6 +40,12 @@ from engines.static.intake_engine import IntakeEngine
 from engines.static.supply_chain_engine import SupplyChainEngine
 from reporting.exporters import export_findings
 from reporting.generator import ReportGenerator
+from reporting.integrations import (
+    export_defectdojo_json,
+    export_jira_issues_json,
+    export_mobsf_summary,
+    import_burp_xml_endpoints,
+)
 
 
 _SEVERITY_RANK = {
@@ -75,6 +82,10 @@ def main():
     scan_parser.add_argument("--profile", choices=("quick", "standard", "deep", "regulatory"), default="standard", help="Assessment depth profile")
     scan_parser.add_argument("--redact", action="store_true", help="Redact sensitive tokens/secrets in exported evidence")
     scan_parser.add_argument("--online-cve", action="store_true", help="Opt in to querying OSV.dev batch API for versioned Maven dependencies")
+    scan_parser.add_argument("--verify-cloud", action="store_true", help="Opt in to read-only Firebase /.json exposure probe")
+    scan_parser.add_argument("--verify-applinks", action="store_true", help="Opt in to fetching /.well-known/assetlinks.json for HTTPS App Links")
+    scan_parser.add_argument("--openapi-output", help="Optional path to write auto-discovered OpenAPI 3.0.3 skeleton JSON")
+    scan_parser.add_argument("--api-config-output", help="Optional path to write draft api_test_config.json")
     scan_parser.add_argument("--fail-on", choices=("low", "medium", "high", "critical"), help="Return exit code 2 if FAIL findings meet/exceed severity threshold")
     scan_parser.add_argument("--session-out", help="Optional path to persist full AuditSession JSON")
     scan_parser.add_argument("--history", help="Optional assessment history JSON log path")
@@ -154,6 +165,22 @@ def main():
     cov_parser.add_argument("--session", help="Optional AuditSession JSON to compute executed coverage against")
     cov_parser.add_argument("--output", default="coverage_matrix.json")
 
+    # 9. OpenAPI Skeleton & Draft API Config Generator
+    apigen_parser = subparsers.add_parser("api-gen", help="Generate OpenAPI 3.0.3 skeleton and draft api_test_config.json from APK, mitmproxy, or Burp XML")
+    apigen_parser.add_argument("--apk", help="Optional APK path for static/framework endpoint extraction")
+    apigen_parser.add_argument("--mitm-flows", help="Optional mitmproxy JSONL capture")
+    apigen_parser.add_argument("--burp-xml", help="Optional Burp Suite XML items export")
+    apigen_parser.add_argument("--package", default="com.example.app", help="Package/app title")
+    apigen_parser.add_argument("--openapi-out", default="discovered_openapi.json")
+    apigen_parser.add_argument("--config-out", default="draft_api_test_config.json")
+
+    # 10. Third-Party Workflow Integration Exporter
+    exp_parser = subparsers.add_parser("export-integration", help="Export a saved AuditSession JSON to DefectDojo, Jira, or MobSF JSON")
+    exp_parser.add_argument("--session", required=True, help="Saved AuditSession JSON path")
+    exp_parser.add_argument("--target", required=True, choices=("defectdojo", "jira", "mobsf"))
+    exp_parser.add_argument("--output", required=True)
+    exp_parser.add_argument("--jira-project", default="SEC")
+
     args = parser.parse_args()
     if args.command == "dynamic" and args.regulatory_emulator_call and not args.regulatory_checks:
         parser.error("--regulatory-emulator-call requires --regulatory-checks")
@@ -177,6 +204,10 @@ def main():
         _handle_validate(args)
     elif args.command == "coverage":
         _handle_coverage(args)
+    elif args.command == "api-gen":
+        _handle_api_gen(args)
+    elif args.command == "export-integration":
+        _handle_export_integration(args)
     else:
         parser.print_help()
         sys.exit(1)
@@ -224,11 +255,21 @@ def _handle_static_scan(args):
             apk_path=apk_path,
             profile=args.profile,
             online_cve=getattr(args, "online_cve", False),
+            verify_cloud=getattr(args, "verify_cloud", False),
+            verify_applinks=getattr(args, "verify_applinks", False),
         )
         print(f"[*] Running automated static checks (profile={args.profile}) across all 13 tabs + STA extensions...")
         findings = orchestrator.execute_all_automated()
         targets_path = orchestrator.write_dynamic_targets(args.targets_output)
         print(f"[+] Static-to-dynamic targets written: {targets_path}")
+        if getattr(args, "openapi_output", None):
+            OpenAPISkeletonGenerator.write_artifacts(
+                orchestrator.metadata.get("package_name") or "Mobile App",
+                orchestrator.discovered_api_endpoints,
+                args.openapi_output,
+                getattr(args, "api_config_output", None),
+            )
+            print(f"[+] Discovered OpenAPI skeleton written: {os.path.abspath(args.openapi_output)}")
         print(f"[+] Total static checks evaluated: {len(findings)}")
 
         session = AuditSession(
@@ -240,6 +281,10 @@ def _handle_static_scan(args):
             package_type=container["package_type"],
             split_apks=container["split_apks"],
             assessment_profile=args.profile,
+            command_line=" ".join(sys.argv),
+            framework_detected=orchestrator.framework_info.get("primary_framework"),
+            static_confidence=getattr(orchestrator.obfuscation_scanner, "static_confidence", "High"),
+            evidence_chain_root=orchestrator.evidence_chain_root,
             findings=findings,
         )
 
@@ -660,6 +705,34 @@ def _handle_coverage(args):
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
     print(f"[+] Coverage matrix written: {out}")
+
+
+def _handle_api_gen(args):
+    endpoints = []
+    if args.apk:
+        endpoints.extend(OpenAPISkeletonGenerator.extract_from_apk(os.path.abspath(args.apk)))
+    if args.mitm_flows:
+        endpoints.extend(OpenAPISkeletonGenerator.extract_from_mitm_jsonl(args.mitm_flows))
+    if args.burp_xml:
+        endpoints.extend(import_burp_xml_endpoints(args.burp_xml))
+    written = OpenAPISkeletonGenerator.write_artifacts(
+        args.package,
+        endpoints,
+        args.openapi_out,
+        args.config_out,
+    )
+    print(f"[+] Generated OpenAPI & API config artifacts: {written}")
+
+
+def _handle_export_integration(args):
+    session = load_session(args.session)
+    if args.target == "defectdojo":
+        out = export_defectdojo_json(session, args.output)
+    elif args.target == "jira":
+        out = export_jira_issues_json(session, args.output, project_key=args.jira_project)
+    else:
+        out = export_mobsf_summary(session, args.output)
+    print(f"[+] Exported {args.target} integration payload: {out}")
 
 
 if __name__ == "__main__":

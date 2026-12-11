@@ -1,10 +1,14 @@
 """Expanded AndroidManifest.xml and resource XML security checks (Sections 4.1 & 9)."""
+import json
 import re
+import urllib.error
+import urllib.request
 import zipfile
 import xml.etree.ElementTree as ET
 from typing import Dict, List
 
 from core.models import AnalysisType, AutomationLevel, CheckStatus, Confidence, Finding, Severity
+from core.security import safe_parse_xml
 
 
 ANDROID_NS = "{http://schemas.android.com/apk/res/android}"
@@ -17,14 +21,57 @@ class ManifestAuditEngine:
         self.apk_path = apk_path
         self.manifest_xml = manifest_xml
 
-    def audit(self) -> List[Finding]:
+    def audit(self, target_sdk: int | None = None) -> List[Finding]:
         findings: List[Finding] = []
         try:
-            root = ET.fromstring(self.manifest_xml)
-        except ET.ParseError:
+            root = safe_parse_xml(self.manifest_xml)
+        except (ET.ParseError, ValueError):
             return findings
 
         pkg = root.attrib.get("package", "")
+        if target_sdk is None:
+            uses_sdk = root.find("uses-sdk")
+            if uses_sdk is not None:
+                raw_tsdk = uses_sdk.attrib.get(ANDROID_NS + "targetSdkVersion", "")
+                if raw_tsdk.isdigit():
+                    target_sdk = int(raw_tsdk)
+
+        # 0. sharedUserId (deprecated / cross-app privilege risk)
+        shared_uid = root.attrib.get(ANDROID_NS + "sharedUserId")
+        if shared_uid:
+            findings.append(Finding(
+                check_id="STA-MANIFEST-UID",
+                title="Deprecated android:sharedUserId Declared",
+                category="MASVS-PLATFORM",
+                tab_index=6,
+                severity=Severity.MEDIUM,
+                status=CheckStatus.NEEDS_REVIEW,
+                automation_level=AutomationLevel.ASSISTED,
+                affected_component=pkg or "manifest",
+                source_file="AndroidManifest.xml",
+                cwe_id="CWE-250",
+                description="android:sharedUserId allows multiple apps signed with the same key to share UID and data; deprecated in Android 13+.",
+                evidence=f"android:sharedUserId={shared_uid!r}",
+                remediation="Remove sharedUserId and migrate to explicit IPC with signature-protected services or providers.",
+            ))
+
+        # 0b. MASVS-PLATFORM-3 overlay / accessibility / tapjacking indicators in manifest permissions
+        declared_perms = {p.attrib.get(ANDROID_NS + "name", "") for p in root.findall("uses-permission")}
+        if "android.permission.SYSTEM_ALERT_WINDOW" in declared_perms:
+            findings.append(Finding(
+                check_id="STA-PLATFORM-UI",
+                title="Overlay Permission Declared (SYSTEM_ALERT_WINDOW)",
+                category="MASVS-PLATFORM",
+                tab_index=6,
+                severity=Severity.MEDIUM,
+                status=CheckStatus.NEEDS_REVIEW,
+                automation_level=AutomationLevel.ASSISTED,
+                masvs_ref="MASVS-PLATFORM-3",
+                source_file="AndroidManifest.xml",
+                description="SYSTEM_ALERT_WINDOW permits drawing overlays over other apps; review necessity and tapjacking defenses.",
+                evidence="uses-permission android.permission.SYSTEM_ALERT_WINDOW",
+                remediation="Remove SYSTEM_ALERT_WINDOW unless strictly required and set filterTouchesWhenObscured='true' on sensitive UI controls.",
+            ))
         custom_perms: Dict[str, str] = {}
         for perm in root.findall("permission"):
             p_name = perm.attrib.get(ANDROID_NS + "name")
@@ -35,6 +82,22 @@ class ManifestAuditEngine:
         app = root.find("application")
         if app is None:
             return findings
+
+        # 0c. android:testOnly
+        if app.attrib.get(ANDROID_NS + "testOnly", "").lower() == "true":
+            findings.append(Finding(
+                check_id="STA-MANIFEST-TESTONLY",
+                title="Application Marked android:testOnly='true'",
+                category="MASVS-CODE",
+                tab_index=7,
+                severity=Severity.HIGH,
+                status=CheckStatus.FAIL,
+                affected_component=pkg or "application",
+                source_file="AndroidManifest.xml",
+                description="android:testOnly='true' indicates a non-production test build.",
+                evidence="<application android:testOnly=\"true\">",
+                remediation="Remove android:testOnly='true' in release builds.",
+            ))
 
         # 1. android:usesCleartextTraffic
         if app.attrib.get(ANDROID_NS + "usesCleartextTraffic", "").lower() == "true":
@@ -126,8 +189,133 @@ class ManifestAuditEngine:
 
         # 5. FileProvider paths inspection in res/xml/
         findings.extend(self._audit_file_providers(app, pkg))
-        # 6. Layout XML keyboard input caching checks
+        # 6. Layout XML keyboard caching & MASVS-PLATFORM-3 tapjacking checks
         findings.extend(self._audit_layout_keyboard_caching())
+        # 7. Android 13/14/15 dynamic receiver & foreground service checks
+        findings.extend(self._audit_modern_platform_behaviors(app, target_sdk))
+        return findings
+
+    def _audit_modern_platform_behaviors(self, app: ET.Element, target_sdk: int | None) -> List[Finding]:
+        findings: List[Finding] = []
+        # Android 14+ foregroundServiceType check
+        for svc in app.findall("service"):
+            svc_name = svc.attrib.get(ANDROID_NS + "name", "UnknownService")
+            fg_type = svc.attrib.get(ANDROID_NS + "foregroundServiceType")
+            if target_sdk and target_sdk >= 34 and svc.attrib.get(ANDROID_NS + "exported", "").lower() == "true" and not fg_type:
+                findings.append(Finding(
+                    check_id="STA-ANDROID14-FGS",
+                    title=f"Exported Service Missing foregroundServiceType (Android 14+): {svc_name.split('.')[-1]}",
+                    category="MASVS-PLATFORM",
+                    tab_index=6,
+                    severity=Severity.LOW,
+                    status=CheckStatus.NEEDS_REVIEW,
+                    automation_level=AutomationLevel.ASSISTED,
+                    affected_component=svc_name,
+                    source_file="AndroidManifest.xml",
+                    description="Android 14 (API 34+) requires explicit foregroundServiceType declarations for foreground services.",
+                    evidence=f"targetSdk={target_sdk}, service={svc_name}, foregroundServiceType=missing",
+                    remediation="Declare narrow android:foregroundServiceType values if this service runs in the foreground.",
+                ))
+
+        # Check DEX for registerReceiver without RECEIVER_NOT_EXPORTED / RECEIVER_EXPORTED + MASVS-PLATFORM-3 filterTouchesWhenObscured
+        try:
+            with zipfile.ZipFile(self.apk_path, "r") as zf:
+                names = zf.namelist()
+                dex_names = [n for n in names if re.fullmatch(r"classes(?:\d+)?\.dex", n)]
+                if not dex_names:
+                    return findings
+                dex_combined = "".join(zf.read(n).decode("latin-1", errors="ignore") for n in dex_names)
+                layout_combined = "".join(
+                    zf.read(n).decode("latin-1", errors="ignore")
+                    for n in names
+                    if n.startswith("res/layout") and n.endswith(".xml")
+                )
+                if "registerReceiver" in dex_combined and "RECEIVER_NOT_EXPORTED" not in dex_combined and "RECEIVER_EXPORTED" not in dex_combined:
+                    findings.append(Finding(
+                        check_id="STA-ANDROID14-RECEIVER",
+                        title="Dynamic BroadcastReceiver Registration Lacks Export Flag (RECEIVER_NOT_EXPORTED)",
+                        category="MASVS-PLATFORM",
+                        tab_index=6,
+                        severity=Severity.MEDIUM,
+                        status=CheckStatus.NEEDS_REVIEW,
+                        automation_level=AutomationLevel.ASSISTED,
+                        masvs_ref="MASVS-PLATFORM-1",
+                        cwe_id="CWE-927",
+                        description="registerReceiver() detected without RECEIVER_NOT_EXPORTED / RECEIVER_EXPORTED (enforced on Android 13/14+).",
+                        evidence="registerReceiver found in DEX without RECEIVER_NOT_EXPORTED constant.",
+                        remediation="Pass Context.RECEIVER_NOT_EXPORTED to ContextCompat.registerReceiver() for internal receivers.",
+                    ))
+                has_tapjacking_guard = any(
+                    marker in dex_combined or marker in layout_combined
+                    for marker in ("filterTouchesWhenObscured", "setFilterTouchesWhenObscured", "FLAG_WINDOW_IS_OBSCURED")
+                )
+                if not has_tapjacking_guard:
+                    findings.append(Finding(
+                        check_id="STA-PLATFORM-TAPJACKING",
+                        title="Tapjacking Protection (filterTouchesWhenObscured) Not Observed",
+                        category="MASVS-PLATFORM",
+                        tab_index=6,
+                        severity=Severity.LOW,
+                        status=CheckStatus.NEEDS_REVIEW,
+                        automation_level=AutomationLevel.ASSISTED,
+                        masvs_ref="MASVS-PLATFORM-3",
+                        cwe_id="CWE-1021",
+                        description="No filterTouchesWhenObscured / setFilterTouchesWhenObscured usage observed in DEX or layouts for sensitive screens.",
+                        evidence="Missing filterTouchesWhenObscured indicator in DEX and layout resources.",
+                        remediation="Enable android:filterTouchesWhenObscured='true' or check FLAG_WINDOW_IS_OBSCURED on sensitive confirmation views.",
+                    ))
+        except (OSError, zipfile.BadZipFile):
+            pass
+        return findings
+
+    @staticmethod
+    def verify_app_links(deep_links: List[Dict[str, object]], timeout: int = 5) -> List[Finding]:
+        """Optional read-only fetch of /.well-known/assetlinks.json for HTTPS App Link hosts."""
+        findings: List[Finding] = []
+        hosts = sorted({
+            str(h)
+            for link in deep_links
+            if str(link.get("scheme", "")).lower() == "https"
+            for h in (link.get("hosts") or [])
+            if isinstance(h, str) and "." in h
+        })
+        for host in hosts[:10]:
+            url = f"https://{host}/.well-known/assetlinks.json"
+            try:
+                req = urllib.request.Request(url, method="GET")
+                with urllib.request.urlopen(req, timeout=timeout) as resp:
+                    body = resp.read(65536).decode("utf-8", errors="replace")
+                    parsed = json.loads(body)
+                    ok = isinstance(parsed, list) and any(
+                        isinstance(row, dict) and "delegate_permission/common.handle_all_urls" in (row.get("relation") or [])
+                        for row in parsed
+                    )
+                    findings.append(Finding(
+                        check_id="TIR-DEEPLINK",
+                        title=f"Digital Asset Links Verification ({host})",
+                        category="MASVS-PLATFORM",
+                        tab_index=6,
+                        severity=Severity.INFO if ok else Severity.MEDIUM,
+                        status=CheckStatus.PASS if ok else CheckStatus.FAIL,
+                        analysis_type=AnalysisType.DYNAMIC,
+                        affected_component=url,
+                        description="Fetched /.well-known/assetlinks.json to confirm App Link domain verification.",
+                        evidence=f"HTTP {resp.status}; handle_all_urls_present={ok}",
+                        remediation=None if ok else "Publish valid /.well-known/assetlinks.json with your app package and signing SHA-256.",
+                    ))
+            except Exception as exc:
+                findings.append(Finding(
+                    check_id="TIR-DEEPLINK",
+                    title=f"Digital Asset Links Unreachable ({host})",
+                    category="MASVS-PLATFORM",
+                    tab_index=6,
+                    severity=Severity.LOW,
+                    status=CheckStatus.NEEDS_REVIEW,
+                    analysis_type=AnalysisType.DYNAMIC,
+                    affected_component=url,
+                    description="Could not fetch /.well-known/assetlinks.json for App Link verification.",
+                    evidence=str(exc)[:250],
+                ))
         return findings
 
     def _audit_layout_keyboard_caching(self) -> List[Finding]:

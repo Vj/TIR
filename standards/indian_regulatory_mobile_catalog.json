@@ -1,7 +1,8 @@
 {
-  "catalog_version": "tir-regulatory-mobile-2026.1",
-  "reviewed": "2026-11-13",
-  "disclaimer": "Technical evidence mapping only. Does not determine legal applicability or certify compliance. Regulatory applicability depends on entity category, product, control objective, compensating controls, and current circulars; obtain compliance/legal review.",
+  "catalog_version": "tir-regulatory-mobile-2026.2",
+  "reviewed": "2026-12-11",
+  "indicative": true,
+  "disclaimer": "Indicative technical evidence mapping only. Does not determine legal applicability or certify compliance. Regulatory applicability depends on entity category, product, control objective, compensating controls, and current circulars; obtain compliance/legal review.",
   "sources": [
     {
       "id": "RBI-DPSC-2026",
@@ -20,6 +21,18 @@
       "title": "SEBI Cybersecurity and Cyber Resilience Framework (CSCRF) for SEBI Regulated Entities, 2024",
       "url": "https://www.sebi.gov.in/sebi_data/attachdocs/aug-2024/1724326790365.pdf",
       "scope": "Applicability varies by RE category and control. Mobile Application Security control section (PDF pages 102–103); see applicable RE tier and amendments."
+    },
+    {
+      "id": "CERT-IN-2022",
+      "title": "CERT-In Cyber Security Directions (2022) – Logging, Time Sync & Telemetry Hygiene",
+      "url": "https://www.cert-in.org.in/",
+      "scope": "Indicative mapping for log retention, sensitive data exclusion from client debug logs, and incident telemetry."
+    },
+    {
+      "id": "DPDP-ACT-2023",
+      "title": "Digital Personal Data Protection Act, 2023 (India)",
+      "url": "https://www.meity.gov.in/",
+      "scope": "Indicative mapping for consent, data minimization, hardware identifier collection, and personal data protection."
     }
   ],
   "entries": {
@@ -117,6 +130,41 @@
       ],
       "scope_note": "Reports the installed package source only. TIR does not uninstall/reinstall or assume a single official installer.",
       "method": "dynamic"
+    },
+    "STA-REG-07": {
+      "title": "UPI MPIN screen, keyboard, logging & collect-request indicators",
+      "refs": [
+        "NPCI-UPI-OC-226-2025-SECURITY-VALIDATION",
+        "RBI-DPSC-2026-P68(3)"
+      ],
+      "scope_note": "Indicative UPI payment control checks (upi:// intent handling, MPIN screen/keyboard/log exposure). Confirm with NPCI/PSP functional test.",
+      "method": "static"
+    },
+    "STA-REG-08": {
+      "title": "DPDP 2023 data minimization / consent & CERT-In telemetry hygiene",
+      "refs": [
+        "DPDP-ACT-2023-S4-S6",
+        "CERT-IN-2022-LOG-HYGIENE"
+      ],
+      "scope_note": "Indicative privacy/consent and logging mapping; legal compliance requires Data Fiduciary governance review.",
+      "method": "static"
+    },
+    "AND-LOGM-03": {
+      "title": "Debug logging & sensitive telemetry exposure",
+      "refs": [
+        "CERT-IN-2022-LOG-HYGIENE",
+        "RBI-DPSC-2026-P68(4)"
+      ],
+      "scope_note": "Indicative mapping from client debug-log exposure to logging hygiene controls.",
+      "method": "static"
+    },
+    "AND-PRIV-01": {
+      "title": "Dangerous permissions minimization",
+      "refs": [
+        "DPDP-ACT-2023-S6"
+      ],
+      "scope_note": "Indicative mapping from Android dangerous permissions to DPDP data minimization/consent review.",
+      "method": "static"
     }
   }
 }

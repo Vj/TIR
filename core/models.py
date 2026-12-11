@@ -91,6 +91,12 @@ class Finding(BaseModel):
     poc_observed: Optional[str] = None
     remediation_example: Optional[str] = None
     retest_procedure: Optional[str] = None
+    attribution: str = "unknown"  # first_party | third_party_sdk | unknown
+    priority_rank: int = 2
+    cvss4_vector: Optional[str] = None
+    cvss4_score: Optional[float] = None
+    evidence_hash: Optional[str] = None
+    canonical_rule_id: Optional[str] = None
     
     # Reproduction / Evidence artifacts
     reproduction_sequence: Optional[List[str]] = None
@@ -133,6 +139,13 @@ class AuditSession(BaseModel):
     assessment_profile: str = "standard"
     report_version: str = "1.0.0"
     tool_version: str = "TIR Auditor v1.0.0"
+    rule_catalog_version: str = "owasp-mastg-v2.0.0"
+    command_line: Optional[str] = None
+    device_fingerprint: Optional[str] = None
+    frida_version: Optional[str] = None
+    framework_detected: Optional[str] = None
+    static_confidence: str = "High"
+    evidence_chain_root: Optional[str] = None
     coverage_summary: Dict[str, Any] = Field(default_factory=dict)
     device_compatibility: Dict[str, Any] = Field(default_factory=dict)
 

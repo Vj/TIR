@@ -182,12 +182,14 @@
         <div class="meta-item"><strong>Application / Package:</strong> {{ session.app_name or session.package_name }} ({{ session.package_name }})</div>
         <div class="meta-item"><strong>Version / Type:</strong> {{ session.version_name }} (Code: {{ session.version_code }}) · {{ session.package_type }}</div>
         <div class="meta-item"><strong>Target / Min SDK:</strong> {{ session.target_sdk }} / {{ session.min_sdk }} · <strong>Debuggable:</strong> {{ session.debuggable if session.debuggable is not none else 'N/A' }}</div>
+        <div class="meta-item"><strong>Runtime Framework:</strong> {{ session.framework_detected or 'Native Android' }} · <strong>Static Confidence:</strong> {{ session.static_confidence }}</div>
         <div class="meta-item"><strong>File Size:</strong> {{ session.file_size }}</div>
         <div class="meta-item"><strong>SHA-256 Hash:</strong> <code style="font-size: 11px; word-break: break-all;">{{ session.sha256 }}</code></div>
         {% if session.sha512 %}<div class="meta-item"><strong>SHA-512 Hash:</strong> <code style="font-size: 11px; word-break: break-all;">{{ session.sha512[:48] }}...</code></div>{% endif %}
-        <div class="meta-item"><strong>Signing Cert & Schemes:</strong> {{ session.cert_status }} {% if session.signing_schemes %}({{ session.signing_schemes | join(', ') }}){% endif %}</div>
+        <div class="meta-item"><strong>Signing Cert &amp; Schemes:</strong> {{ session.cert_status }} {% if session.signing_schemes %}({{ session.signing_schemes | join(', ') }}){% endif %}</div>
         <div class="meta-item"><strong>Cert Fingerprint:</strong> <code style="font-size: 11px; word-break: break-all;">{{ session.cert_fingerprint }}</code></div>
         <div class="meta-item"><strong>Assessment Date / Status:</strong> {{ date }} · v{{ session.report_version }} ({{ session.completion_status }})</div>
+        {% if session.evidence_chain_root %}<div class="meta-item"><strong>Evidence Chain Root:</strong> <code style="font-size: 11px;">{{ session.evidence_chain_root[:24] }}...</code></div>{% endif %}
       </div>
     </div>
 
@@ -452,6 +454,8 @@
               <span class="badge {{ item.severity.value }}">{{ item.severity.value }}</span>
               <span class="badge" style="background:#334155;">{{ item.automation_level.value }}</span>
               <span class="badge" style="background:#475569;">{{ item.validation_status.value }}</span>
+              <span class="badge" style="background:#0f766e;">{{ item.attribution }}</span>
+              {% if item.cvss4_score is not none %}<span class="badge" style="background:#7c2d12;">CVSS 4.0: {{ item.cvss4_score }}</span>{% endif %}
               <span class="badge">Verification: {{ item.verification_status.value }}</span>
               <span class="badge">Confidence: {{ (item.confidence_score * 100) | int }}%</span>
             </span>

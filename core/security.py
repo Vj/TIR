@@ -1,9 +1,12 @@
-"""Security controls for TIR itself: path validation, input sanitization, redaction, and safe subprocess execution."""
+"""Security controls for TIR itself: path validation, input sanitization, archive/XML hardening, redaction, and hash-chaining."""
+import hashlib
 import os
 import re
 import subprocess
+import zipfile
+import xml.etree.ElementTree as ET
 from pathlib import Path
-from typing import Iterable, List, Optional, Sequence
+from typing import Iterable, List, Optional, Sequence, Tuple
 
 
 PACKAGE_PATTERN = re.compile(r"^[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)+$")
@@ -128,3 +131,69 @@ def redact_findings(findings: Iterable[object]) -> List[object]:
             updates["reproduction_sequence"] = [redact_sensitive_text(step) for step in repro]
         output.append(item.model_copy(update=updates) if hasattr(item, "model_copy") else item)
     return output
+
+
+def validate_zip_archive_safety(
+    archive_path: str,
+    max_entries: int = 25000,
+    max_total_uncompressed: int = 1_500_000_000,
+    max_ratio: float = 100.0,
+) -> List[str]:
+    """Validate an APK/ZIP against Zip Slip paths and Zip Bomb expansion ratios."""
+    total_size = 0
+    safe_names: List[str] = []
+    with zipfile.ZipFile(archive_path, "r") as zf:
+        infos = zf.infolist()
+        if len(infos) > max_entries:
+            raise ValueError(f"Archive entry count ({len(infos)}) exceeds safe limit ({max_entries}).")
+        for info in infos:
+            name = info.filename
+            norm = name.replace("\\", "/")
+            if norm.startswith("/") or ".." in norm.split("/"):
+                raise ValueError(f"Unsafe archive entry path (Zip Slip indicator): {name!r}")
+            total_size += info.file_size
+            if total_size > max_total_uncompressed:
+                raise ValueError(f"Archive total uncompressed size exceeds safe limit ({max_total_uncompressed} bytes).")
+            if info.compress_size > 0 and (info.file_size / info.compress_size) > max_ratio and info.file_size > 1_000_000:
+                raise ValueError(f"Archive entry {name!r} exceeds safe compression ratio ({max_ratio}x).")
+            safe_names.append(name)
+    return safe_names
+
+
+def safe_read_zip_member(zf: zipfile.ZipFile, member_name: str, max_member_bytes: int = 67_108_864) -> bytes:
+    """Safely read a bounded ZIP archive member after checking Zip Slip and size."""
+    norm = member_name.replace("\\", "/")
+    if norm.startswith("/") or ".." in norm.split("/"):
+        raise ValueError(f"Unsafe archive member path: {member_name!r}")
+    info = zf.getinfo(member_name)
+    if info.file_size > max_member_bytes:
+        raise ValueError(f"Archive member {member_name!r} exceeds size limit ({max_member_bytes} bytes).")
+    return zf.read(member_name)
+
+
+def safe_parse_xml(xml_text: str) -> ET.Element:
+    """Parse XML safely while rejecting DTD/ENTITY declarations (XXE & Billion Laughs protection)."""
+    if not isinstance(xml_text, str):
+        raise ValueError("XML payload must be text.")
+    if re.search(r"<!(?:DOCTYPE|ENTITY)\b", xml_text, re.IGNORECASE):
+        raise ValueError("XML DTD/ENTITY declarations are rejected for XXE protection.")
+    return ET.fromstring(xml_text)
+
+
+def compute_evidence_hash_chain(findings: Iterable[object]) -> Tuple[List[object], str]:
+    """Compute per-finding SHA-256 evidence hashes chained sequentially for tamper-evidence."""
+    prev_hash = "0" * 64
+    chained: List[object] = []
+    for item in findings:
+        payload = "|".join([
+            prev_hash,
+            str(getattr(item, "check_id", "")),
+            str(getattr(item, "status", "")),
+            str(getattr(item, "severity", "")),
+            str(getattr(item, "affected_component", "") or ""),
+            str(getattr(item, "evidence", "") or ""),
+        ])
+        digest = hashlib.sha256(payload.encode("utf-8", errors="replace")).hexdigest()
+        prev_hash = digest
+        chained.append(item.model_copy(update={"evidence_hash": digest}) if hasattr(item, "model_copy") else item)
+    return chained, prev_hash

@@ -20,8 +20,12 @@ def enrich_regulatory_findings(findings: Iterable[Finding]) -> List[Finding]:
             out.append(finding)
             continue
         refs = sorted(set(finding.regulatory_refs + entry.get("refs", [])))
-        metadata = {**finding.metadata, "regulatory_scope_note": entry.get("scope_note"),
-                    "regulatory_method": entry.get("method")}
+        metadata = {
+            **finding.metadata,
+            "regulatory_scope_note": entry.get("scope_note"),
+            "regulatory_method": entry.get("method"),
+            "regulatory_indicative": bool(catalog.get("indicative", True)),
+        }
         out.append(finding.model_copy(update={"regulatory_refs": refs,
             "regulatory_catalog_version": catalog.get("catalog_version"), "metadata": metadata}))
     return out

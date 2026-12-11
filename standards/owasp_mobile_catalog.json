@@ -109,7 +109,7 @@
     },
     "TIR-DEPENDENCY-SBOM": {
       "masvs": [
-        "MASVS-CODE-4"
+        "MASVS-CODE-3"
       ],
       "maswe": [
         "MASWE-0044"

@@ -106,7 +106,7 @@ Supported package formats: `.apk`, Split APK bundles (`.apks`, `.xapk`, or direc
 8. **Interpretation:** Confirm SHA-256/SHA-512 match client handover; verify `v2`/`v3` signing is active and `Debuggable` is `False`.
 9. **Evidence:** Preserve generated HTML/PDF and `dynamic_targets.json`.
 10. **Common Errors / Troubleshooting:** Invalid/corrupt ZIP -> verify APK integrity hash.
-11. **References:** OWASP MASVS-CODE-1 / MASTG-TEST-0021.
+11. **References:** OWASP MASVS-CODE-4 / MASTG-TEST-0288.
 
 ### Workspace 02 – MASVS-Storage
 1. **Purpose:** Detect insecure local storage (SharedPreferences, SQLite/Room, DataStore, backup, clipboard, keyboard cache, `FLAG_SECURE`).
@@ -239,7 +239,7 @@ Supported package formats: `.apk`, Split APK bundles (`.apks`, `.xapk`, or direc
    ```
 5. **Expected Output:** Valid CycloneDX/SPDX JSON + `STA-032`, `TIR-DEPENDENCY-SBOM`, `STA-SUPPLY-CVE` (`Needs Review`).
 6. **Interpretation:** CVE hits indicate dependency risk; validate reachability before treating as confirmed exploitable flaws.
-7. **References:** OWASP MASVS-CODE-2 / CycloneDX 1.5 / SPDX 2.3.
+7. **References:** OWASP MASVS-CODE-3 / CycloneDX 1.5 / SPDX 2.3.
 
 ### Workspace 13 – Logging, Crash Reporting & Alerting
 1. **Purpose:** Detect unstripped debug logs (`Log.d`/`Log.v`), sensitive exception telemetry, and live Logcat token/credential leakage.

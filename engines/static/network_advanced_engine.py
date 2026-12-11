@@ -112,8 +112,9 @@ class AdvancedNetworkEngine:
                             remediation="Include an expiration='YYYY-MM-DD' attribute on <pin-set> to provide a fallback window during renewals."
                         ))
 
-                    # 3b. Check for backup pin presence
+                    # 3b. Check for backup pin presence & extract pin summary
                     pins = pin_set.findall("pin")
+                    extracted_pins = [p.text.strip() for p in pins if p.text and p.text.strip()]
                     if len(pins) < 2:
                         findings.append(Finding(
                             check_id="AND-NETW-03",
@@ -123,8 +124,30 @@ class AdvancedNetworkEngine:
                             severity=Severity.MEDIUM,
                             status=CheckStatus.NEEDS_REVIEW,
                             description=f"<pin-set> declares {len(pins)} <pin> entry; at least one backup pin is recommended to prevent app lockout during key rotation.",
-                            evidence=f"File: {cfg_path}\nPin count: {len(pins)}",
+                            evidence=f"File: {cfg_path}\nMechanism: Network Security Config <pin-set>\nPins: {extracted_pins}",
                             remediation="Include at least one valid backup SPKI SHA-256 pin inside <pin-set>."
                         ))
+
+            # 4. Extract OkHttp CertificatePinner pins & mechanism reporting from DEX
+            dex_pins = set()
+            has_okhttp_pinner = False
+            for dex_name in [f for f in z.namelist() if f.startswith("classes") and f.endswith(".dex")]:
+                dex_text = z.read(dex_name).decode("latin-1", errors="ignore")
+                if "CertificatePinner" in dex_text:
+                    has_okhttp_pinner = True
+                for pin in re.findall(r"sha256/[A-Za-z0-9+/=]{32,64}", dex_text):
+                    dex_pins.add(pin)
+            if has_okhttp_pinner or dex_pins:
+                findings.append(Finding(
+                    check_id="AND-NETW-03",
+                    title="Programmatic OkHttp CertificatePinner Configuration Detected",
+                    category="MASVS-NETWORK",
+                    tab_index=5,
+                    severity=Severity.INFO,
+                    status=CheckStatus.PASS if len(dex_pins) >= 2 else CheckStatus.NEEDS_REVIEW,
+                    description="Extracted programmatic certificate pinning references and SHA-256 SPKI hashes from DEX.",
+                    evidence=f"Mechanism: OkHttp CertificatePinner\nExtracted SHA-256 pins ({len(dex_pins)}): {sorted(dex_pins)[:10]}",
+                    remediation=None if len(dex_pins) >= 2 else "Ensure at least one backup pin is configured in CertificatePinner.",
+                ))
 
         return findings

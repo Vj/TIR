@@ -21,6 +21,7 @@ SECRET_PATTERNS = {
     "private key": re.compile(rb"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"),
     "token-like assignment": re.compile(rb"(?i)(?:api[_-]?key|client[_-]?secret|auth[_-]?token)\s*[:=]\s*[A-Za-z0-9_./+=-]{16,}"),
 }
+PT_LOAD = 1
 PT_GNU_STACK = 0x6474E551
 PT_GNU_RELRO = 0x6474E552
 PT_DYNAMIC = 2
@@ -42,6 +43,7 @@ class ModernAndroidAnalysisEngine:
     def _elf_summary(data: bytes) -> Dict[str, Any]:
         result = {"valid": False, "class": None, "endian": None,
                   "exec_stack": None, "relro": False, "bind_now": False,
+                  "min_load_align": None, "page_16kb_aligned": None,
                   "stack_canary": b"__stack_chk_fail" in data,
                   "debug_symbols": any(x in data for x in (b".debug_info", b".debug_line", b".symtab"))}
         if len(data) < 52 or data[:4] != b"\x7fELF":
@@ -65,18 +67,24 @@ class ModernAndroidAnalysisEngine:
                 result["valid"] = False
                 return result
             dynamic_regions = []
+            load_aligns = []
             for index in range(phnum):
                 values = struct.unpack_from(phfmt, data, phoff + index * phentsize)
                 if elf_class == 1:
-                    p_type, p_offset, _, _, p_filesz, _, p_flags, _ = values
+                    p_type, p_offset, _, _, p_filesz, _, p_flags, p_align = values
                 else:
-                    p_type, p_flags, p_offset, _, _, p_filesz, _, _ = values
-                if p_type == PT_GNU_STACK:
+                    p_type, p_flags, p_offset, _, _, p_filesz, _, p_align = values
+                if p_type == PT_LOAD:
+                    load_aligns.append(p_align)
+                elif p_type == PT_GNU_STACK:
                     result["exec_stack"] = bool(p_flags & PF_X)
                 elif p_type == PT_GNU_RELRO:
                     result["relro"] = True
                 elif p_type == PT_DYNAMIC:
                     dynamic_regions.append((p_offset, p_filesz))
+            if load_aligns:
+                result["min_load_align"] = min(load_aligns)
+                result["page_16kb_aligned"] = min(load_aligns) >= 16384
             entry_size = 8 if elf_class == 1 else 16
             for offset, size in dynamic_regions:
                 stop = min(offset + size, len(data))
@@ -427,6 +435,7 @@ class ModernAndroidAnalysisEngine:
             details = (
                 f"ELF{summary['class']} {summary['endian']}; stack canary={summary['stack_canary']}; "
                 f"NX={summary['exec_stack'] is False}; RELRO={summary['relro_level']}; "
+                f"16KB_aligned={summary['page_16kb_aligned']} (min_p_align={summary['min_load_align']}); "
                 f"debug symbols={summary['debug_symbols']}; sha256={digest}"
             )
             missing = []
@@ -438,6 +447,8 @@ class ModernAndroidAnalysisEngine:
                 missing.append("GNU_STACK segment absent")
             if summary["relro_level"] != "full":
                 missing.append(f"RELRO is {summary['relro_level']}")
+            if summary["page_16kb_aligned"] is False:
+                missing.append(f"PT_LOAD alignment < 16384 ({summary['min_load_align']})")
             findings.append(Finding(
                 check_id="TIR-NATIVE-HARDENING",
                 title=f"Native library hardening review: {name}",

@@ -180,7 +180,7 @@ class DexAnalyzer:
                     ),
                 )
 
-        # 5. AndroidKeyStore KeyGenParameterSpec key rotation / user-auth binding hints
+        # 5. AndroidKeyStore KeyGenParameterSpec hardening (biometric invalidation, StrongBox, attestation, unlock, rotation)
         if "KeyGenParameterSpec$Builder" in data:
             pos = data.find("KeyGenParameterSpec$Builder")
             cls_name, m_name = self._extract_context(data, pos)
@@ -188,6 +188,14 @@ class DexAnalyzer:
                 missing_opts = []
                 if "setUserAuthenticationRequired" not in data:
                     missing_opts.append("setUserAuthenticationRequired")
+                if "setInvalidatedByBiometricEnrollment" not in data:
+                    missing_opts.append("setInvalidatedByBiometricEnrollment")
+                if "setUnlockedDeviceRequired" not in data:
+                    missing_opts.append("setUnlockedDeviceRequired")
+                if "setIsStrongBoxBacked" not in data:
+                    missing_opts.append("setIsStrongBoxBacked")
+                if "setAttestationChallenge" not in data:
+                    missing_opts.append("setAttestationChallenge")
                 if "setKeyValidityForOriginationEnd" not in data and "setKeyValidityEnd" not in data:
                     missing_opts.append("key rotation / validity window")
                 if missing_opts:
@@ -204,11 +212,36 @@ class DexAnalyzer:
                             source_file=dex_name,
                             class_name=cls_name,
                             method_name=m_name,
-                            description="KeyGenParameterSpec.Builder detected without explicit user-authentication binding or key validity/rotation limits.",
+                            description="KeyGenParameterSpec.Builder detected without explicit biometric invalidation, StrongBox, attestation, unlocked-device, or validity options.",
                             evidence=f"File: {dex_name} | Missing options: {', '.join(missing_opts)}",
-                            remediation="Configure setUserAuthenticationRequired(true) for sensitive keys and enforce key validity/rotation policies.",
+                            remediation="Configure setUserAuthenticationRequired(true), setInvalidatedByBiometricEnrollment(true), setUnlockedDeviceRequired(true), and StrongBox where supported.",
+                            remediation_example="KeyGenParameterSpec.Builder(alias, PURPOSE_ENCRYPT or PURPOSE_DECRYPT)\n  .setUserAuthenticationRequired(true)\n  .setInvalidatedByBiometricEnrollment(true)\n  .setUnlockedDeviceRequired(true)\n  .build()",
                         ),
                     )
+
+        # 6. Deprecated Jetpack Security Crypto (MasterKeys / EncryptedSharedPreferences deprecation)
+        if "Landroidx/security/crypto/MasterKeys;" in data or "EncryptedSharedPreferences" in data:
+            pos = data.find("MasterKeys") if "MasterKeys" in data else data.find("EncryptedSharedPreferences")
+            cls_name, m_name = self._extract_context(data, pos)
+            if not self._is_ignored_class(cls_name):
+                self._add_unique(
+                    findings, seen, ("deprecated_sec_crypto", dex_name),
+                    Finding(
+                        check_id="STA-DEX-CRYPTO",
+                        title="Deprecated Jetpack Security-Crypto (MasterKeys / EncryptedSharedPreferences) Check",
+                        category="MASVS-CRYPTO",
+                        tab_index=3,
+                        severity=Severity.INFO,
+                        status=CheckStatus.NEEDS_REVIEW,
+                        automation_level=AutomationLevel.ASSISTED,
+                        source_file=dex_name,
+                        class_name=cls_name,
+                        method_name=m_name,
+                        description="androidx.security:security-crypto (MasterKeys/EncryptedSharedPreferences) is deprecated; plan migration to AndroidKeyStore + DataStore AEAD.",
+                        evidence=f"File: {dex_name} | Detected deprecated Jetpack Security Crypto marker.",
+                        remediation="Migrate legacy MasterKeys/EncryptedSharedPreferences implementations to AndroidKeyStore AEAD with Jetpack DataStore.",
+                    ),
+                )
         return findings
 
     def _audit_deserialization_and_fileops(self, dex_name: str, data: str, seen: set[tuple]) -> List[Finding]:
@@ -383,6 +416,85 @@ class DexAnalyzer:
                     remediation="Call handler.cancel() in onReceivedSslError() and surface a TLS error screen to the user.",
                 ),
             )
+
+        # WebView Mixed Content & shouldOverrideUrlLoading Intent.parseUri checks
+        if "setMixedContentMode" in data:
+            pos = data.find("setMixedContentMode")
+            cls_name, m_name = self._extract_context(data, pos)
+            self._add_unique(
+                findings, seen, ("webview_mixed", dex_name, cls_name),
+                Finding(
+                    check_id="AND-PLAT-03",
+                    title="WebView Mixed Content Configuration Detected",
+                    category="MASVS-PLATFORM",
+                    tab_index=6,
+                    severity=Severity.MEDIUM,
+                    status=CheckStatus.NEEDS_REVIEW,
+                    automation_level=AutomationLevel.ASSISTED,
+                    source_file=dex_name,
+                    class_name=cls_name,
+                    method_name=m_name,
+                    cwe_id="CWE-319",
+                    description="WebSettings.setMixedContentMode() detected; confirm MIXED_CONTENT_NEVER_ALLOW (2) is configured rather than MIXED_CONTENT_ALWAYS_ALLOW (0).",
+                    evidence=f"File: {dex_name} | Class: {cls_name or 'Unknown'} | setMixedContentMode",
+                    remediation="Enforce WebSettings.MIXED_CONTENT_NEVER_ALLOW.",
+                ),
+            )
+
+        if "shouldOverrideUrlLoading" in data and "Intent;->parseUri" in data:
+            pos = data.find("Intent;->parseUri")
+            cls_name, m_name = self._extract_context(data, pos)
+            has_browsable = "CATEGORY_BROWSABLE" in data
+            self._add_unique(
+                findings, seen, ("webview_intent_uri", dex_name, cls_name),
+                Finding(
+                    check_id="AND-PLAT-03",
+                    title="WebView shouldOverrideUrlLoading Parses intent:// URIs",
+                    category="MASVS-PLATFORM",
+                    tab_index=6,
+                    severity=Severity.HIGH if not has_browsable else Severity.MEDIUM,
+                    status=CheckStatus.NEEDS_REVIEW,
+                    automation_level=AutomationLevel.ASSISTED,
+                    source_file=dex_name,
+                    class_name=cls_name,
+                    method_name=m_name,
+                    cwe_id="CWE-926",
+                    description="Intent.parseUri() inside WebView navigation can allow launching non-exported components unless CATEGORY_BROWSABLE, component=null, and selector=null are enforced.",
+                    evidence=f"File: {dex_name} | Class: {cls_name or 'Unknown'} | CATEGORY_BROWSABLE_present={has_browsable}",
+                    remediation="Clear component/selector and enforce Intent.CATEGORY_BROWSABLE before startActivity(), or restrict schemes to https://.",
+                ),
+            )
+
+        # Intra-procedural taint / dataflow hints: Intent extras flowing near loadUrl or rawQuery
+        for sink_name, sink_title, tab, cat in (
+            ("loadUrl", "Intent Extra / URI Flow Near WebView.loadUrl()", 6, "MASVS-PLATFORM"),
+            ("rawQuery", "Intent Extra / URI Flow Near SQLiteDatabase.rawQuery()", 7, "MASVS-CODE"),
+        ):
+            for m in re.finditer(re.escape(sink_name), data):
+                window = data[max(0, m.start() - 1200):m.end()]
+                if any(src in window for src in ("getStringExtra", "getDataString", "getQueryParameter")):
+                    cls_name, m_name = self._extract_context(data, m.start())
+                    if self._is_ignored_class(cls_name):
+                        continue
+                    self._add_unique(
+                        findings, seen, ("taint", sink_name, cls_name),
+                        Finding(
+                            check_id="STA-TAINT-FLOW",
+                            title=sink_title,
+                            category=cat,
+                            tab_index=tab,
+                            severity=Severity.HIGH,
+                            status=CheckStatus.NEEDS_REVIEW,
+                            automation_level=AutomationLevel.ASSISTED,
+                            source_file=dex_name,
+                            class_name=cls_name,
+                            method_name=m_name,
+                            description=f"Untrusted Intent/URI input source appears in the same bytecode window as {sink_name}().",
+                            evidence=f"File: {dex_name} | Class: {cls_name or 'Unknown'} | Method: {m_name or 'Unknown'} | Sink: {sink_name}",
+                            remediation="Validate/allow-list URLs before loadUrl() and use parameterized queries instead of rawQuery().",
+                        ),
+                    )
+                    break
         return findings
 
     def _audit_privacy_and_logging(self, dex_name: str, data: str, seen: set[tuple]) -> List[Finding]:

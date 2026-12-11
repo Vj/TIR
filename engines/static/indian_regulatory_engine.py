@@ -64,6 +64,14 @@ class IndianRegulatoryStaticEngine:
         results.append(self._finding("STA-REG-06", "Obfuscation and runtime integrity indicators",
             integrity_markers, dex, manifest_text,
             "Review obfuscation/encrypted string handling, runtime signature or checksum verification, and native symbol/debug stripping. Markers do not prove tamper response."))
+        results.append(self._finding("STA-REG-07", "UPI MPIN screen, keyboard, logging & collect-request indicators",
+            ["upi://", "npci.org", "NPCI", "CLService", "MPIN", "upi_pin", "FLAG_SECURE", "textNoSuggestions"],
+            dex, manifest_text,
+            "Verify MPIN entry screens enforce FLAG_SECURE, disable keyboard caching, avoid PIN/OTP logging, and validate upi:// collect-request parameters."))
+        results.append(self._finding("STA-REG-08", "DPDP 2023 consent/minimization & CERT-In logging hygiene indicators",
+            ["Consent", "PrivacyPolicy", "READ_SMS", "RECEIVE_SMS", "getImei", "Log;->d", "Log;->v"],
+            dex, manifest_text,
+            "Review explicit user consent for SMS/device identifiers (DPDP Act 2023) and ensure logs exclude personal/payment tokens (CERT-In)."))
         native_names = sorted(native)
         native_summary = []
         for name, data in native.items():

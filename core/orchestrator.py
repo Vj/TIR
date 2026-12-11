@@ -6,11 +6,13 @@ from typing import List, Dict, Any
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from core.models import Finding, CheckStatus, Severity, AuditSession
+from core.attribution import enrich_attribution_and_cvss
 from core.standards import enrich_findings
 from core.regulatory import enrich_regulatory_findings, build_regulatory_summary, load_regulatory_catalog
 from core.validation import classify_findings_lifecycle
 from core.test_cases import compute_workspace_coverage_matrix
-from core.security import redact_findings
+from core.security import compute_evidence_hash_chain, redact_findings, validate_zip_archive_safety
+from engines.api.openapi_generator import OpenAPISkeletonGenerator
 from engines.static.recon_engine import ReconEngine
 from engines.static.crypto_auth_engine import CryptoAuthEngine
 from engines.static.network_platform_engine import NetworkPlatformEngine
@@ -30,16 +32,29 @@ from engines.static.permission_engine import PermissionAnalyzer
 from engines.static.modern_android_engine import ModernAndroidAnalysisEngine
 from engines.static.indian_regulatory_engine import IndianRegulatoryStaticEngine
 from engines.static.intake_engine import IntakeEngine
+from engines.static.framework_engine import FrameworkEngine
 from engines.static.manifest_audit_engine import ManifestAuditEngine
 from engines.static.dex_analyzer import DexAnalyzer
+from engines.static.secrets_engine import CloudSecretsEngine
 from engines.static.supply_chain_engine import SupplyChainEngine
 
 
 class TIROrchestrator:
-    def __init__(self, apk_path: str, template_dir: str = None, profile: str = "standard", online_cve: bool = False):
+    def __init__(
+        self,
+        apk_path: str,
+        template_dir: str = None,
+        profile: str = "standard",
+        online_cve: bool = False,
+        verify_cloud: bool = False,
+        verify_applinks: bool = False,
+    ):
         self.apk_path = apk_path
         self.profile = profile
         self.online_cve = online_cve
+        self.verify_cloud = verify_cloud
+        self.verify_applinks = verify_applinks
+        validate_zip_archive_safety(apk_path)
         
         # Resolve absolute template path relative to project root
         if template_dir is None:
@@ -83,8 +98,13 @@ class TIROrchestrator:
         self.manifest_audit = ManifestAuditEngine(apk_path, manifest_str)
         self.dex_analyzer = DexAnalyzer(apk_path)
         self.supply_chain = SupplyChainEngine(apk_path)
+        self.framework_engine = FrameworkEngine(apk_path)
+        self.cloud_secrets = CloudSecretsEngine(apk_path)
         self.dynamic_targets: Dict[str, Any] = {}
         self.intake_inventory: Dict[str, Any] = {}
+        self.framework_info: Dict[str, Any] = {}
+        self.discovered_api_endpoints: List[Dict[str, str]] = []
+        self.evidence_chain_root: Optional[str] = None
 
     @staticmethod
     def deduplicate_findings(findings: List[Finding]) -> List[Finding]:
@@ -228,11 +248,25 @@ class TIROrchestrator:
         findings.extend(modern_findings)
         findings.extend(self.indian_regulatory.audit())
 
-        # Expanded manifest, DEX, supply-chain CVE/tracker, and intake inventory checks
-        findings.extend(self.manifest_audit.audit())
+        # Expanded manifest, DEX, framework, cloud/secrets, supply-chain CVE/tracker, and intake inventory checks
+        fw_findings, self.framework_info = self.framework_engine.audit()
+        findings.extend(fw_findings)
+        raw_tsdk = self.metadata.get("target_sdk")
+        tsdk_int = int(raw_tsdk) if str(raw_tsdk).isdigit() else None
+        findings.extend(self.manifest_audit.audit(target_sdk=tsdk_int))
+        if self.verify_applinks and self.dynamic_targets.get("deep_links"):
+            findings.extend(ManifestAuditEngine.verify_app_links(self.dynamic_targets["deep_links"]))
         if self.profile != "quick":
             findings.extend(self.dex_analyzer.audit())
+        findings.extend(self.cloud_secrets.audit(verify_cloud=self.verify_cloud))
         findings.extend(self.supply_chain.audit(online_cve=self.online_cve))
+
+        self.dynamic_targets["framework"] = self.framework_info.get("frameworks", [])
+        self.discovered_api_endpoints = (
+            OpenAPISkeletonGenerator.extract_from_apk(self.apk_path)
+            + self.framework_info.get("endpoints", [])
+        )
+        self.dynamic_targets["api_endpoints"] = self.discovered_api_endpoints[:200]
 
         self.intake_inventory = IntakeEngine.build_attack_surface_inventory(
             self.apk_path,
@@ -242,13 +276,14 @@ class TIROrchestrator:
         )
         findings.extend(IntakeEngine.audit_intake_findings(self.intake_inventory))
 
-        # Attach versioned OWASP & regulatory mappings, then classify validation lifecycle conservatively.
+        # Attach versioned OWASP & regulatory mappings, attribution, CVSS 4.0, validation lifecycle, and hash-chain.
         findings = enrich_findings(findings)
         findings = enrich_regulatory_findings(findings)
         findings = classify_findings_lifecycle(findings)
-
-        # Filter duplicates before returning.
-        return self.deduplicate_findings(findings)
+        findings = self.deduplicate_findings(findings)
+        findings = enrich_attribution_and_cvss(findings, self.metadata.get("package_name"))
+        findings, self.evidence_chain_root = compute_evidence_hash_chain(findings)
+        return findings
 
     def write_dynamic_targets(self, output_path: str) -> str:
         """Write the static-to-dynamic handoff as a versioned JSON artifact."""
@@ -293,6 +328,11 @@ class TIROrchestrator:
         session.cert_valid_from = cert_info.get("valid_from", "N/A")
         session.cert_valid_to = cert_info.get("valid_to", "N/A")
         session.debuggable = bool(self.manifest_flags.get("debuggable"))
+        if self.framework_info:
+            session.framework_detected = self.framework_info.get("primary_framework")
+        session.static_confidence = getattr(self.obfuscation_scanner, "static_confidence", "High")
+        if self.evidence_chain_root:
+            session.evidence_chain_root = self.evidence_chain_root
         if self.intake_inventory:
             session.app_name = self.intake_inventory.get("app_name")
             session.exported_components = self.intake_inventory.get("exported_components", {})
