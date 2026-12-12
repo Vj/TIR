@@ -209,6 +209,32 @@ class FrameworkEngine:
         except (OSError, zipfile.BadZipFile, ValueError):
             pass
 
+        # Flag exposed admin portals or webhook URLs recovered from cross-platform bundles/binaries
+        sensitive_url_hits = sorted({
+            f"{ep['scheme']}://{ep['host']}{ep['path']} ({ep['source']})"
+            for ep in extracted_endpoints
+            if (
+                ep["host"].startswith("admin.")
+                or "/admin" in ep.get("path", "").lower()
+                or "/webhook" in ep.get("path", "").lower()
+                or any(wh in ep["host"] for wh in ("hooks.slack.com", "discord.com", "hooks.zapier.com"))
+            )
+        })
+        if sensitive_url_hits:
+            findings.append(Finding(
+                check_id="AND-RECON-04",
+                title=f"Exposed Admin Portal or Webhook Endpoints in Framework Bundle ({len(sensitive_url_hits)})",
+                category="Information Gathering and Static Setup",
+                tab_index=1,
+                severity=Severity.HIGH,
+                status=CheckStatus.NEEDS_REVIEW,
+                automation_level=AutomationLevel.ASSISTED,
+                cwe_id="CWE-200",
+                description="Cross-platform runtime assets or native snapshots contain admin portal or webhook URLs (potential embedded capability URL).",
+                evidence="\n".join(redact_sensitive_text(hit) for hit in sensitive_url_hits[:15]),
+                remediation="Remove admin URLs and secret webhook URLs from client binaries and proxy actions through authenticated backend APIs.",
+            ))
+
         primary_framework = ", ".join(detected_frameworks) if detected_frameworks else "Native Android (Java/Kotlin)"
         findings.insert(0, Finding(
             check_id="TIR-FRAMEWORK-01",

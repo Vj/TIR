@@ -112,6 +112,7 @@ def main():
     dyn_parser.add_argument("--fail-on", choices=("low", "medium", "high", "critical"), help="Return exit code 2 if FAIL findings meet/exceed severity threshold")
     dyn_parser.add_argument("--session-out", help="Optional path to persist full AuditSession JSON")
     dyn_parser.add_argument("--regulatory-checks", action="store_true", help="Run read-only RBI/SEBI/NPCI-mapped runtime observations")
+    dyn_parser.add_argument("--rooted", action="store_true", help="Opt in to su-assisted sandbox & process memory inspection on authorized rooted test devices")
     dyn_parser.add_argument("--regulatory-emulator-call", action="store_true", help="Explicitly simulate an incoming call on an Android emulator only")
     dyn_parser.add_argument("--call-number", default="5550100", help="Synthetic emulator caller number for --regulatory-emulator-call")
     dyn_parser.add_argument("--official-installer", action="append", default=[], help="Approved installer package name for DYN-REG-05; repeatable; no default is assumed")
@@ -382,7 +383,7 @@ def _handle_dynamic_scan(args):
 
     # 1.1 Device Root & Data Isolation Checks (ROT-021, ROT-022, ROT-023, ROT-026)
     print("[*] Auditing root detection, bypass resistance, and data extraction (Batch 2)...")
-    isolation_engine = RootIsolationEngine(package_name=args.package, device_id=device_id)
+    isolation_engine = RootIsolationEngine(package_name=args.package, device_id=device_id, use_root=getattr(args, "rooted", False))
     try:
         isolation_findings = isolation_engine.audit_all_batch2(main_activity=args.activity)
         all_dynamic_findings.extend(isolation_findings)
@@ -392,13 +393,15 @@ def _handle_dynamic_scan(args):
 
     # 2. Automated Application Sandbox Storage Audit (Tab 02)
     print("[*] Inspecting application sandbox storage (/data/data/)...")
-    storage_scanner = StorageEngine(adb, package_name=args.package, device_id=device_id)
+    storage_scanner = StorageEngine(adb, package_name=args.package, device_id=device_id, use_root=getattr(args, "rooted", False))
     try:
         pref_findings = storage_scanner.execute_stor_01()
         db_findings = storage_scanner.execute_stor_02()
+        cache_findings = storage_scanner.execute_stor_03_cache_and_files()
         all_dynamic_findings.extend(pref_findings)
         all_dynamic_findings.extend(db_findings)
-        print(f"[+] Sandbox inspection complete: Found {len(pref_findings)} SharedPreferences issues, {len(db_findings)} database issues.")
+        all_dynamic_findings.extend(cache_findings)
+        print(f"[+] Sandbox inspection complete: {len(pref_findings)} SharedPreferences, {len(db_findings)} DB, {len(cache_findings)} cache/file issues.")
     except Exception as e:
         print(f"[!] Sandbox check notice: Could not inspect sandbox directly ({e}).")
 

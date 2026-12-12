@@ -384,6 +384,25 @@ class APISecurityEngine:
                     evidence=f"Account A status={resp_a['status']} | Account B status={resp_b['status']} | Anon status={resp_anon['status']}",
                 ))
 
+            # 1b. Optional HTTP Method Tampering check (e.g., POST -> GET)
+            for alt_method in (check.get("alternate_methods") or ([] if method.upper() != "POST" else ["GET"])):
+                alt_resp = self._http_request(url, method=str(alt_method), headers=acct_b_headers or acct_a_headers)
+                if alt_resp["status"] in (200, 201) and alt_resp["body"]:
+                    findings.append(Finding(
+                        check_id="API-METHOD-01",
+                        title=f"HTTP Method Tampering Bypass ({method.upper()} -> {str(alt_method).upper()}): {path}",
+                        category="Backend API and Server-side Testing",
+                        tab_index=11,
+                        severity=Severity.HIGH,
+                        status=CheckStatus.FAIL,
+                        analysis_type=AnalysisType.DYNAMIC,
+                        affected_component=url,
+                        cwe_id="CWE-650",
+                        description=f"Changing HTTP method from {method.upper()} to {str(alt_method).upper()} returned HTTP {alt_resp['status']} with object payload.",
+                        evidence=redact_sensitive_text(f"URL: {url}\nAlternate Method: {alt_method}\nStatus: {alt_resp['status']}\nBody: {alt_resp['body'][:200]}"),
+                        remediation="Enforce strict per-method routing and apply identical authorization checks across all allowed HTTP verbs.",
+                    ))
+
         # 2. BFLA differential checks (privileged endpoint accessed by low-privilege account_b)
         for check in config.get("bfla_checks", []) or []:
             path = str(check.get("path", ""))
@@ -406,7 +425,8 @@ class APISecurityEngine:
                     remediation="Enforce role and function-level authorization checks server-side.",
                 ))
 
-        # 3. CORS & Error Disclosure & Security Header checks
+        # 3. CORS (Origin + Methods + Headers), Cookies, Server Fingerprinting & Error Disclosure checks
+        seen_server_fp = set()
         for ep in config.get("endpoints", []) or []:
             url = f"{base_url}/{str(ep).lstrip('/')}"
             resp = self._http_request(
@@ -416,37 +436,83 @@ class APISecurityEngine:
             )
             acao = resp["headers"].get("access-control-allow-origin", "")
             acac = resp["headers"].get("access-control-allow-credentials", "").lower()
+            acam = resp["headers"].get("access-control-allow-methods", "")
+            acah = resp["headers"].get("access-control-allow-headers", "")
+            risky_cors_methods = [m for m in ("DELETE", "PUT", "PATCH") if m in acam.upper()]
+            risky_cors_headers = [h for h in ("authorization", "token", "kiosk-token", "store-code", "member-id", "x-api-key") if h in acah.lower()]
             if acao == "https://untrusted.example" or (acao == "*" and acac == "true"):
                 findings.append(Finding(
                     check_id="API-CORS-01",
                     title=f"Permissive CORS Policy on {ep}",
                     category="Backend API and Server-side Testing",
                     tab_index=11,
-                    severity=Severity.HIGH if acac == "true" else Severity.MEDIUM,
+                    severity=Severity.HIGH if acac == "true" or risky_cors_headers else Severity.MEDIUM,
                     status=CheckStatus.FAIL,
                     analysis_type=AnalysisType.DYNAMIC,
                     affected_component=url,
                     cwe_id="CWE-942",
-                    description="Endpoint reflects arbitrary Origin or combines wildcard Access-Control-Allow-Origin with credentials.",
-                    evidence=f"ACAO={acao!r}, ACAC={acac!r}",
-                    remediation="Restrict Access-Control-Allow-Origin to an explicit allow-list of trusted origins.",
+                    description="Endpoint reflects arbitrary Origin or combines wildcard Access-Control-Allow-Origin with credentials/sensitive headers.",
+                    evidence=f"ACAO={acao!r}, ACAC={acac!r}, ACAM={acam!r}, ACAH={acah!r}, RiskyMethods={risky_cors_methods}, RiskyHeaders={risky_cors_headers}",
+                    remediation="Restrict Access-Control-Allow-Origin to an explicit allow-list and limit allowed methods/headers.",
                 ))
 
+            set_cookie = resp["headers"].get("set-cookie", "")
+            if set_cookie:
+                missing_flags = [
+                    flag for flag in ("httponly", "secure", "samesite")
+                    if flag not in set_cookie.lower()
+                ]
+                if missing_flags:
+                    findings.append(Finding(
+                        check_id="API-COOKIE-01",
+                        title=f"Session Cookie Missing Security Attributes on {ep}",
+                        category="Backend API and Server-side Testing",
+                        tab_index=4,
+                        severity=Severity.MEDIUM,
+                        status=CheckStatus.FAIL,
+                        analysis_type=AnalysisType.DYNAMIC,
+                        affected_component=url,
+                        cwe_id="CWE-614",
+                        description="Set-Cookie header omits recommended HttpOnly, Secure, or SameSite attributes.",
+                        evidence=f"Missing flags: {', '.join(missing_flags)}",
+                        remediation="Set HttpOnly, Secure, and SameSite=Strict/Lax on all session cookies.",
+                    ))
+
+            for hdr_name in ("server", "x-powered-by"):
+                hdr_val = resp["headers"].get(hdr_name, "")
+                if hdr_val and any(ch.isdigit() for ch in hdr_val) and (hdr_name, hdr_val) not in seen_server_fp:
+                    seen_server_fp.add((hdr_name, hdr_val))
+                    findings.append(Finding(
+                        check_id="API-FINGERPRINT-01",
+                        title=f"Server / Framework Version Disclosed ({hdr_name}: {hdr_val})",
+                        category="Backend API and Server-side Testing",
+                        tab_index=11,
+                        severity=Severity.LOW,
+                        status=CheckStatus.NEEDS_REVIEW,
+                        analysis_type=AnalysisType.DYNAMIC,
+                        automation_level=AutomationLevel.ASSISTED,
+                        affected_component=url,
+                        cwe_id="CWE-200",
+                        description="Response header exposes backend framework or server version string; verify patch level against known CVEs.",
+                        evidence=f"{hdr_name}: {hdr_val}",
+                        remediation="Suppress detailed version banners and keep server frameworks updated to patched versions.",
+                    ))
+
             body_lower = resp["body"].lower()
-            if any(marker in body_lower for marker in ("traceback (most recent", "sqlstate", "at java.lang.", "exception in thread")):
+            if any(marker in body_lower for marker in ("traceback (most recent", "sqlstate", "at java.lang.", "exception in thread", "using the urlconf defined in", "debug = true")):
                 findings.append(Finding(
                     check_id="API-ERROR-01",
-                    title=f"Verbose Server Error / Stack Trace Disclosure on {ep}",
+                    title=f"Verbose Server Error / Debug Mode Disclosure on {ep}",
                     category="Backend API and Server-side Testing",
                     tab_index=11,
-                    severity=Severity.MEDIUM,
+                    severity=Severity.HIGH if "using the urlconf" in body_lower or "debug = true" in body_lower else Severity.MEDIUM,
                     status=CheckStatus.FAIL,
                     analysis_type=AnalysisType.DYNAMIC,
                     affected_component=url,
                     cwe_id="CWE-209",
-                    description="API response contains verbose stack trace or database error signatures.",
+                    description="API response contains verbose stack trace, Django DEBUG route dump, or database error signatures.",
                     evidence=redact_sensitive_text(resp["body"][:300]),
-                    remediation="Return generic error codes to clients and log full diagnostics server-side.",
+                    remediation="Disable DEBUG mode in production, return generic error responses, and log diagnostics server-side.",
                 ))
 
         # 4. GraphQL Introspection check if explicitly configured
@@ -498,4 +564,112 @@ class APISecurityEngine:
                 ))
             time.sleep(0.01)
 
+        # 6. Debug Mode 404 route-leak probe & Unauthenticated Admin/Docs check
+        if config.get("check_debug_mode"):
+            dbg_url = f"{base_url}/_tir_nonexistent_404_check/"
+            dbg_resp = self._http_request(dbg_url, method="GET", headers={})
+            dbg_lower = dbg_resp["body"].lower()
+            if any(m in dbg_lower for m in ("using the urlconf defined in", "debug = true", "werkzeug debugger", "traceback")):
+                findings.append(Finding(
+                    check_id="API-DEBUG-01",
+                    title="Production Server Running With Debug Mode Enabled",
+                    category="Backend API and Server-side Testing",
+                    tab_index=11,
+                    severity=Severity.HIGH,
+                    status=CheckStatus.FAIL,
+                    analysis_type=AnalysisType.DYNAMIC,
+                    affected_component=dbg_url,
+                    cwe_id="CWE-489",
+                    description="Non-existent route response exposed framework debug diagnostics and internal URL routes.",
+                    evidence=redact_sensitive_text(dbg_resp["body"][:300]),
+                    remediation="Set DEBUG=False in production settings and configure custom 404/500 handlers.",
+                ))
+
+        if config.get("check_admin_paths"):
+            for adm_path in ("/admin/", "/swagger/", "/openapi.json", "/api-docs/"):
+                adm_url = f"{base_url}{adm_path}"
+                adm_resp = self._http_request(adm_url, method="GET", headers={})
+                if adm_resp["status"] == 200 and any(k in adm_resp["body"].lower() for k in ("admin", "dashboard", "swagger", "openapi", "users")):
+                    findings.append(Finding(
+                        check_id="API-AUTH-01",
+                        title=f"Unauthenticated Admin or API Documentation Endpoint Accessible: {adm_path}",
+                        category="Backend API and Server-side Testing",
+                        tab_index=11,
+                        severity=Severity.CRITICAL if "admin" in adm_path else Severity.MEDIUM,
+                        status=CheckStatus.FAIL,
+                        analysis_type=AnalysisType.DYNAMIC,
+                        affected_component=adm_url,
+                        cwe_id="CWE-306",
+                        description=f"Path {adm_path} returned HTTP 200 without authentication credentials.",
+                        evidence=f"URL: {adm_url}\nHTTP {adm_resp['status']}",
+                        remediation="Restrict administrative and documentation endpoints behind authentication and internal network controls.",
+                    ))
+
+        # 7. Authorized Business Logic Differential Tampering (non-production test accounts/objects only)
+        for lcheck in config.get("logic_tamper_checks", []) or []:
+            path = str(lcheck.get("path", ""))
+            method = str(lcheck.get("method", "POST"))
+            tampered_body = json.dumps(lcheck.get("tampered_payload", {})).encode("utf-8")
+            url = f"{base_url}/{path.lstrip('/')}"
+            t_resp = self._http_request(
+                url,
+                method=method,
+                headers={**acct_a_headers, "Content-Type": "application/json"},
+                body=tampered_body,
+            )
+            if t_resp["status"] in (200, 201):
+                findings.append(Finding(
+                    check_id="BL-API-01",
+                    title=f"Business Logic Tampering Accepted on Test Endpoint: {lcheck.get('name', path)}",
+                    category="Business Logic Testing",
+                    tab_index=10,
+                    severity=Severity.CRITICAL if "price" in str(lcheck.get("name", "")).lower() or "variant" in str(lcheck.get("name", "")).lower() else Severity.HIGH,
+                    status=CheckStatus.NEEDS_REVIEW,
+                    analysis_type=AnalysisType.DYNAMIC,
+                    automation_level=AutomationLevel.ASSISTED,
+                    affected_component=url,
+                    cwe_id="CWE-840",
+                    description="Authorized test request with modified business/price/variant fields returned HTTP 2xx; verify server-side invariant validation.",
+                    evidence=redact_sensitive_text(f"Endpoint: {url}\nStatus: {t_resp['status']}\nResponse: {t_resp['body'][:240]}"),
+                    remediation="Recompute prices, discounts, and object state server-side and reject tampered client inputs.",
+                ))
+
+        # 8. Optional DNSSEC verification for target domain
+        dnssec_domain = config.get("check_dnssec_domain")
+        if dnssec_domain:
+            findings.append(self.check_dnssec(str(dnssec_domain)))
+
         return findings
+
+    def check_dnssec(self, domain: str) -> Finding:
+        """Read-only DNSSEC check via DoH; reports Needs Review if offline."""
+        url = f"https://dns.google/resolve?name={domain}&type=DS&do=1"
+        try:
+            resp = self._http_request(url, method="GET", headers={"Accept": "application/json"})
+            data = json.loads(resp["body"]) if resp["body"] else {}
+            has_dnssec = bool(data.get("AD") or data.get("Answer"))
+            return Finding(
+                check_id="API-DNSSEC-01",
+                title=f"DNSSEC Configuration Check ({domain})",
+                category="Backend API and Server-side Testing",
+                tab_index=11,
+                severity=Severity.INFO if has_dnssec else Severity.LOW,
+                status=CheckStatus.PASS if has_dnssec else CheckStatus.FAIL,
+                analysis_type=AnalysisType.DYNAMIC,
+                affected_component=domain,
+                description="Checked DNSSEC DS record / AD flag via DNS-over-HTTPS.",
+                evidence=f"Domain={domain}, AD={data.get('AD')}, Answers={len(data.get('Answer') or [])}",
+                remediation=None if has_dnssec else "Enable DNSSEC signing at your DNS registrar/provider.",
+            )
+        except Exception as exc:
+            return Finding(
+                check_id="API-DNSSEC-01",
+                title=f"DNSSEC Check Unavailable ({domain})",
+                category="Backend API and Server-side Testing",
+                tab_index=11,
+                severity=Severity.INFO,
+                status=CheckStatus.NEEDS_REVIEW,
+                affected_component=domain,
+                description="Could not query DNSSEC status (offline or network restricted).",
+                evidence=str(exc)[:200],
+            )

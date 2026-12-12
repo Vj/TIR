@@ -118,6 +118,43 @@ class ManifestAuditEngine:
                 remediation_example='<application android:usesCleartextTraffic="false" android:networkSecurityConfig="@xml/network_security_config" ... />',
             ))
 
+        # 1b. android:requestLegacyExternalStorage
+        if app.attrib.get(ANDROID_NS + "requestLegacyExternalStorage", "").lower() == "true":
+            findings.append(Finding(
+                check_id="STA-MANIFEST-LEGACY-STORAGE",
+                title="Manifest Enables Legacy External Storage (requestLegacyExternalStorage=true)",
+                category="MASVS-STORAGE",
+                tab_index=2,
+                severity=Severity.MEDIUM,
+                status=CheckStatus.FAIL,
+                analysis_type=AnalysisType.STATIC,
+                affected_component=pkg or "application",
+                source_file="AndroidManifest.xml",
+                cwe_id="CWE-732",
+                description="android:requestLegacyExternalStorage='true' opts out of Android 10 scoped storage isolation.",
+                evidence='<application android:requestLegacyExternalStorage="true">',
+                remediation="Remove requestLegacyExternalStorage='true' and use scoped storage / MediaStore APIs.",
+            ))
+
+        # 1c. android:networkSecurityConfig attribute explicitly checked on <application>
+        nsc_attr = app.attrib.get(ANDROID_NS + "networkSecurityConfig")
+        if not nsc_attr:
+            findings.append(Finding(
+                check_id="AND-NETW-04",
+                title="Missing android:networkSecurityConfig Attribute in Manifest",
+                category="MASVS-NETWORK",
+                tab_index=5,
+                severity=Severity.MEDIUM,
+                status=CheckStatus.NEEDS_REVIEW,
+                analysis_type=AnalysisType.STATIC,
+                automation_level=AutomationLevel.ASSISTED,
+                affected_component=pkg or "application",
+                source_file="AndroidManifest.xml",
+                description="<application> does not declare android:networkSecurityConfig; verify explicit TLS/cleartext and pinning policies.",
+                evidence="android:networkSecurityConfig attribute absent on <application>",
+                remediation="Create res/xml/network_security_config.xml disabling cleartext and user CAs, and reference it via android:networkSecurityConfig.",
+            ))
+
         # 2. Backup & dataExtractionRules check
         allow_backup = app.attrib.get(ANDROID_NS + "allowBackup", "true").lower() != "false"
         has_data_rules = bool(app.attrib.get(ANDROID_NS + "dataExtractionRules"))
@@ -263,6 +300,31 @@ class ManifestAuditEngine:
                         description="No filterTouchesWhenObscured / setFilterTouchesWhenObscured usage observed in DEX or layouts for sensitive screens.",
                         evidence="Missing filterTouchesWhenObscured indicator in DEX and layout resources.",
                         remediation="Enable android:filterTouchesWhenObscured='true' or check FLAG_WINDOW_IS_OBSCURED on sensitive confirmation views.",
+                    ))
+
+                # Static FLAG_SECURE absence check when sensitive activities exist in manifest
+                sensitive_act_re = re.compile(r"(login|signin|auth|pin|mpin|otp|password|payment|checkout|wallet|card)", re.IGNORECASE)
+                sensitive_acts = [
+                    act.attrib.get(ANDROID_NS + "name", "")
+                    for act in app.findall("activity")
+                    if sensitive_act_re.search(act.attrib.get(ANDROID_NS + "name", ""))
+                ]
+                has_flag_secure = ("FLAG_SECURE" in dex_combined or "setFlags(8192" in dex_combined or "0x2000" in dex_combined)
+                if sensitive_acts and not has_flag_secure:
+                    findings.append(Finding(
+                        check_id="AND-STOR-08",
+                        title="Missing FLAG_SECURE Protection on Sensitive Screens (Static)",
+                        category="MASVS-STORAGE",
+                        tab_index=2,
+                        severity=Severity.MEDIUM,
+                        status=CheckStatus.NEEDS_REVIEW,
+                        automation_level=AutomationLevel.ASSISTED,
+                        affected_component=", ".join(sensitive_acts[:5]),
+                        source_file="AndroidManifest.xml",
+                        cwe_id="CWE-200",
+                        description="Sensitive activities (login/PIN/payment) are declared in the manifest, while no FLAG_SECURE (0x2000) window protection was observed in DEX.",
+                        evidence=f"Sensitive activities: {', '.join(sensitive_acts[:8])}\nFLAG_SECURE observed in DEX: False",
+                        remediation="Apply window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE) on sensitive screens.",
                     ))
         except (OSError, zipfile.BadZipFile):
             pass

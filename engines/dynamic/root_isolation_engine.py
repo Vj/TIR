@@ -2,8 +2,8 @@
 import subprocess
 import time
 from typing import List, Dict, Any, Optional
-from core.models import AnalysisType, Finding, Severity, CheckStatus
-from core.security import validate_device_serial, validate_package_name
+from core.models import AnalysisType, AutomationLevel, Finding, Severity, CheckStatus
+from core.security import redact_sensitive_text, validate_device_serial, validate_package_name
 from engines.dynamic.adb_client import ADBBridge
 
 class RootIsolationEngine:
@@ -15,9 +15,10 @@ class RootIsolationEngine:
     - ROT-026: Private App Data Extraction Validation
     """
 
-    def __init__(self, package_name: str, device_id: Optional[str] = None):
+    def __init__(self, package_name: str, device_id: Optional[str] = None, use_root: bool = False):
         self.package_name = validate_package_name(package_name)
         self.device_id = validate_device_serial(device_id)
+        self.use_root = use_root
         self.adb = ADBBridge()
 
     def _adb_exec(self, cmd_args: List[str], timeout: int = 10) -> str:
@@ -157,7 +158,7 @@ class RootIsolationEngine:
 
     def audit_rot_023_process_memory_inspection(self) -> Finding:
         """
-        ROT-023: Inspects /proc/<pid>/maps for readable execution segments and memory exposure.
+        ROT-023: Inspects /proc/<pid>/maps and performs heap/memory string scanning for JWTs and credentials when authorized.
         """
         pid = self._adb_exec(["shell", f"pidof {self.package_name}"])
         if not pid:
@@ -171,24 +172,79 @@ class RootIsolationEngine:
                 analysis_type=AnalysisType.DYNAMIC,
                 description="Cannot inspect process memory layout because the target application is not running.",
                 evidence="No active PID detected.",
-                remediation=None
+                remediation=None,
             )
 
-        first_pid = pid.split()[0]
+        first_pid = next((p for p in pid.split() if p.isdigit()), "")
+        if not first_pid:
+            return Finding(
+                check_id="ROT-023",
+                title="Process Memory Inspection: Invalid PID",
+                category="MASVS-RESILIENCE",
+                tab_index=8,
+                severity=Severity.INFO,
+                status=CheckStatus.NEEDS_REVIEW,
+                analysis_type=AnalysisType.DYNAMIC,
+                description="Could not resolve numeric PID for process memory inspection.",
+                evidence=pid[:120],
+            )
+
         maps_sample = self._adb_exec(["shell", f"head -n 25 /proc/{first_pid}/maps"])
         mem_perms = self._adb_exec(["shell", f"ls -l /proc/{first_pid}/mem"])
 
+        # Attempt authorized heap dump scan (debuggable via run-as or rooted test device via su)
+        heap_path = f"/data/local/tmp/tir_heap_{first_pid}.hprof"
+        secret_hits = ""
+        heap_dumped = False
+        try:
+            dump_out = self._adb_exec(["shell", "am", "dumpheap", first_pid, heap_path], timeout=20)
+            if "ERROR" not in dump_out:
+                if self.use_root:
+                    scan_cmd = (
+                        f"su -c 'strings {heap_path} 2>/dev/null | "
+                        "grep -Eai \"(Authorization: Bearer|Bearer eyJ|eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}|password=|/Authenticate|/GetToken)\" | head -n 10'"
+                    )
+                else:
+                    scan_cmd = (
+                        f"strings {heap_path} 2>/dev/null | "
+                        "grep -Eai '(Authorization: Bearer|Bearer eyJ|eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}|password=|/Authenticate|/GetToken)' | head -n 10"
+                    )
+                secret_hits = self._adb_exec(["shell", scan_cmd], timeout=20)
+                heap_dumped = bool(secret_hits or "No such file" not in self._adb_exec(["shell", "ls", heap_path]))
+        finally:
+            self._adb_exec(["shell", "rm", "-f", heap_path])
+
+        if secret_hits and "not found" not in secret_hits.lower():
+            return Finding(
+                check_id="ROT-023",
+                title="Sensitive Credentials or Tokens Exposed in Process Memory",
+                category="MASVS-AUTH",
+                tab_index=4,
+                severity=Severity.CRITICAL if "eyJ" in secret_hits or "Bearer" in secret_hits else Severity.HIGH,
+                status=CheckStatus.FAIL,
+                analysis_type=AnalysisType.DYNAMIC,
+                cwe_id="CWE-316",
+                description="Live heap inspection revealed plaintext bearer tokens, credentials, or auth endpoint strings retained in memory.",
+                evidence=redact_sensitive_text(f"PID={first_pid}\nMatched Memory Fragments (redacted):\n{secret_hits[:400]}"),
+                remediation="Zero out sensitive char[]/byte[] credential buffers after use and avoid storing long-lived plaintext tokens in memory.",
+            )
+
         return Finding(
             check_id="ROT-023",
-            title="Runtime Process Memory Layout Inspected",
+            title="Runtime Process Memory Inspection (Needs Review)" if not heap_dumped else "Runtime Process Memory Inspected (No Cleartext Tokens Observed)",
             category="MASVS-RESILIENCE",
             tab_index=8,
             severity=Severity.INFO,
-            status=CheckStatus.PASS,
+            status=CheckStatus.NEEDS_REVIEW if not heap_dumped else CheckStatus.PASS,
+            automation_level=AutomationLevel.ASSISTED if not heap_dumped else AutomationLevel.AUTOMATED,
             analysis_type=AnalysisType.DYNAMIC,
-            description=f"Inspected /proc/{first_pid}/maps and memory descriptor security boundaries.",
-            evidence=f"/proc/{first_pid}/mem access: {mem_perms}\nTop memory segments:\n{maps_sample[:300]}...",
-            remediation="Sensitive credentials, tokens, and cryptographic keys should be cleared from memory immediately after use."
+            description=(
+                f"Inspected /proc/{first_pid}/maps; heap dump scanning was unavailable on this non-debuggable/non-rooted build."
+                if not heap_dumped
+                else f"Inspected /proc/{first_pid}/maps and heap dump; no JWT Bearer or credential markers matched."
+            ),
+            evidence=f"/proc/{first_pid}/mem access: {mem_perms}\nHeap scan executed: {heap_dumped}\nTop memory segments:\n{maps_sample[:300]}...",
+            remediation="Sensitive credentials, tokens, and cryptographic keys should be cleared from memory immediately after use.",
         )
 
     def audit_rot_026_app_data_extraction(self) -> Finding:

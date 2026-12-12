@@ -180,44 +180,46 @@ class DexAnalyzer:
                     ),
                 )
 
-        # 5. AndroidKeyStore KeyGenParameterSpec hardening (biometric invalidation, StrongBox, attestation, unlock, rotation)
-        if "KeyGenParameterSpec$Builder" in data:
-            pos = data.find("KeyGenParameterSpec$Builder")
+        # 5. AndroidKeyStore KeyGenParameterSpec hardening (per-class/call-site scoped so StrongBox in 1 class never hides missing StrongBox in another)
+        for m in re.finditer(r"KeyGenParameterSpec\$Builder", data):
+            pos = m.start()
             cls_name, m_name = self._extract_context(data, pos)
-            if not self._is_ignored_class(cls_name):
-                missing_opts = []
-                if "setUserAuthenticationRequired" not in data:
-                    missing_opts.append("setUserAuthenticationRequired")
-                if "setInvalidatedByBiometricEnrollment" not in data:
-                    missing_opts.append("setInvalidatedByBiometricEnrollment")
-                if "setUnlockedDeviceRequired" not in data:
-                    missing_opts.append("setUnlockedDeviceRequired")
-                if "setIsStrongBoxBacked" not in data:
-                    missing_opts.append("setIsStrongBoxBacked")
-                if "setAttestationChallenge" not in data:
-                    missing_opts.append("setAttestationChallenge")
-                if "setKeyValidityForOriginationEnd" not in data and "setKeyValidityEnd" not in data:
-                    missing_opts.append("key rotation / validity window")
-                if missing_opts:
-                    self._add_unique(
-                        findings, seen, ("keystore_spec", cls_name),
-                        Finding(
-                            check_id="AND-CRYP-02",
-                            title="AndroidKeyStore KeyGenParameterSpec Hardening Review",
-                            category="MASVS-CRYPTO",
-                            tab_index=3,
-                            severity=Severity.LOW,
-                            status=CheckStatus.NEEDS_REVIEW,
-                            automation_level=AutomationLevel.ASSISTED,
-                            source_file=dex_name,
-                            class_name=cls_name,
-                            method_name=m_name,
-                            description="KeyGenParameterSpec.Builder detected without explicit biometric invalidation, StrongBox, attestation, unlocked-device, or validity options.",
-                            evidence=f"File: {dex_name} | Missing options: {', '.join(missing_opts)}",
-                            remediation="Configure setUserAuthenticationRequired(true), setInvalidatedByBiometricEnrollment(true), setUnlockedDeviceRequired(true), and StrongBox where supported.",
-                            remediation_example="KeyGenParameterSpec.Builder(alias, PURPOSE_ENCRYPT or PURPOSE_DECRYPT)\n  .setUserAuthenticationRequired(true)\n  .setInvalidatedByBiometricEnrollment(true)\n  .setUnlockedDeviceRequired(true)\n  .build()",
-                        ),
-                    )
+            if self._is_ignored_class(cls_name):
+                continue
+            local_window = data[max(0, pos - 1500):min(len(data), pos + 1500)]
+            missing_opts = []
+            if "setUserAuthenticationRequired" not in local_window:
+                missing_opts.append("setUserAuthenticationRequired")
+            if "setInvalidatedByBiometricEnrollment" not in local_window:
+                missing_opts.append("setInvalidatedByBiometricEnrollment")
+            if "setUnlockedDeviceRequired" not in local_window:
+                missing_opts.append("setUnlockedDeviceRequired")
+            if "setIsStrongBoxBacked" not in local_window:
+                missing_opts.append("setIsStrongBoxBacked")
+            if "setAttestationChallenge" not in local_window:
+                missing_opts.append("setAttestationChallenge")
+            if "setKeyValidityForOriginationEnd" not in local_window and "setKeyValidityEnd" not in local_window:
+                missing_opts.append("key rotation / validity window")
+            if missing_opts:
+                self._add_unique(
+                    findings, seen, ("keystore_spec", dex_name, cls_name),
+                    Finding(
+                        check_id="AND-CRYP-02",
+                        title=f"AndroidKeyStore KeyGenParameterSpec Hardening Review ({cls_name or dex_name})",
+                        category="MASVS-CRYPTO",
+                        tab_index=3,
+                        severity=Severity.LOW,
+                        status=CheckStatus.NEEDS_REVIEW,
+                        automation_level=AutomationLevel.ASSISTED,
+                        source_file=dex_name,
+                        class_name=cls_name,
+                        method_name=m_name,
+                        description="KeyGenParameterSpec.Builder call site lacks explicit StrongBox, biometric invalidation, attestation, unlocked-device, or validity options.",
+                        evidence=f"File: {dex_name} | Class: {cls_name or 'Unknown'} | Missing in local call site: {', '.join(missing_opts)}",
+                        remediation="Configure setUserAuthenticationRequired(true), setInvalidatedByBiometricEnrollment(true), setUnlockedDeviceRequired(true), and StrongBox where supported.",
+                        remediation_example="KeyGenParameterSpec.Builder(alias, PURPOSE_ENCRYPT or PURPOSE_DECRYPT)\n  .setUserAuthenticationRequired(true)\n  .setInvalidatedByBiometricEnrollment(true)\n  .setUnlockedDeviceRequired(true)\n  .build()",
+                    ),
+                )
 
         # 6. Deprecated Jetpack Security Crypto (MasterKeys / EncryptedSharedPreferences deprecation)
         if "Landroidx/security/crypto/MasterKeys;" in data or "EncryptedSharedPreferences" in data:
@@ -344,6 +346,34 @@ class DexAnalyzer:
                     remediation="Avoid copying credentials/OTPs to clipboard or mark ClipData extras with EXTRA_IS_SENSITIVE on Android 13+.",
                 ),
             )
+
+        # Unencrypted getSharedPreferences call sites (even without literal token keyword in DEX)
+        for m in re.finditer(r"getSharedPreferences", data):
+            pos = m.start()
+            cls_name, m_name = self._extract_context(data, pos)
+            if self._is_ignored_class(cls_name):
+                continue
+            local_window = data[max(0, pos - 1200):min(len(data), pos + 1200)]
+            if "EncryptedSharedPreferences" not in local_window:
+                self._add_unique(
+                    findings, seen, ("plain_shared_prefs", dex_name, cls_name),
+                    Finding(
+                        check_id="AND-STOR-01",
+                        title=f"Unencrypted SharedPreferences API Usage ({cls_name or dex_name})",
+                        category="MASVS-STORAGE",
+                        tab_index=2,
+                        severity=Severity.MEDIUM,
+                        status=CheckStatus.NEEDS_REVIEW,
+                        automation_level=AutomationLevel.ASSISTED,
+                        source_file=dex_name,
+                        class_name=cls_name,
+                        method_name=m_name,
+                        cwe_id="CWE-312",
+                        description="Context.getSharedPreferences() is called without EncryptedSharedPreferences / AEAD protection in the local call-site window.",
+                        evidence=f"File: {dex_name} | Class: {cls_name or 'Unknown'} | Method: {m_name or 'Unknown'}",
+                        remediation="Verify whether sensitive data is written and migrate sensitive keys to Keystore-backed encrypted storage.",
+                    ),
+                )
 
         # Refresh token / remember-me persistence in unencrypted SharedPreferences indicator
         if "SharedPreferences" in data and "EncryptedSharedPreferences" not in data:

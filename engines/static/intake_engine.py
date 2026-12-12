@@ -282,6 +282,25 @@ class IntakeEngine:
                 ),
             ))
 
+        # Check for Android Debug Signing Certificate (CN=Android Debug)
+        cert_info = inventory.get("certificate") or {}
+        dn_text = f"{cert_info.get('subject', '')} {cert_info.get('issuer', '')}".lower()
+        if "cn=android debug" in dn_text or "o=android" in dn_text:
+            findings.append(Finding(
+                check_id="AND-RECON-01",
+                title="APK Signed with Android Debug Certificate",
+                category="Information Gathering and Static Setup",
+                tab_index=1,
+                severity=Severity.HIGH,
+                status=CheckStatus.FAIL,
+                analysis_type=AnalysisType.STATIC,
+                source_file="META-INF/",
+                cwe_id="CWE-295",
+                description="The APK is signed with a standard Android Debug certificate (CN=Android Debug), which must never be shipped in production.",
+                evidence=f"Subject: {cert_info.get('subject')}\nIssuer: {cert_info.get('issuer')}\nSHA-256: {cert_info.get('fingerprint_sha256')}",
+                remediation="Sign release APKs using a production release keystore protected via secure CI/CD secrets.",
+            ))
+
         suspicious = inventory.get("suspicious_package_indicators", [])
         if suspicious:
             findings.append(Finding(

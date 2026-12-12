@@ -1,6 +1,6 @@
 {
-  "schema_version": 1,
-  "description": "Ground-truth benchmark specification for TIR precision/recall QA across vulnerable & hardened APKs.",
+  "schema_version": 2,
+  "description": "Ground-truth benchmark specification for TIR precision/recall QA across vulnerable & engagement-derived benchmarks.",
   "benchmarks": [
     {
       "app_id": "diva-android",
@@ -30,6 +30,24 @@
       "app_id": "ovaa",
       "package_name": "oversecured.ovaa",
       "expected_check_ids": ["AND-PLAT-08", "STA-DEX-FILEOPS"],
+      "unexpected_check_ids": []
+    },
+    {
+      "app_id": "engagement-creadxmoney-profile",
+      "package_name": "com.creadxmoney",
+      "expected_check_ids": ["AND-RECON-01", "AND-RECON-04", "AND-CRYP-02", "AND-NETW-04", "STA-DEX-CRYPTO", "AND-STOR-01"],
+      "unexpected_check_ids": []
+    },
+    {
+      "app_id": "engagement-wms-velocity-tms-dms-profile",
+      "package_name": "in.webx.benchmark",
+      "expected_check_ids": ["AND-CRYP-01", "AND-NETW-01", "AND-STOR-08", "STA-MANIFEST-LEGACY-STORAGE", "AND-LOGM-03", "ROT-023", "AND-STOR-02"],
+      "unexpected_check_ids": []
+    },
+    {
+      "app_id": "engagement-sok-api-profile",
+      "package_name": "sok.web.api",
+      "expected_check_ids": ["API-BOLA-01", "API-METHOD-01", "API-CORS-01", "API-COOKIE-01", "API-FINGERPRINT-01", "API-DEBUG-01", "API-AUTH-01", "BL-API-01"],
       "unexpected_check_ids": []
     }
   ]

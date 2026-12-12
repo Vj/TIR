@@ -21,7 +21,10 @@ _PROVIDER_PATTERNS: Dict[str, re.Pattern] = {
 
 _FIREBASE_DB_RE = re.compile(r"https://[A-Za-z0-9-]+\.firebaseio\.com(?:/[^\s\"'<>]*)?", re.IGNORECASE)
 _FIREBASE_BUCKET_RE = re.compile(r"(?:gs://[A-Za-z0-9._-]+|https://firebasestorage\.googleapis\.com/v0/b/[A-Za-z0-9._-]+)", re.IGNORECASE)
+_FIREBASE_WEBCONFIG_RE = re.compile(r"(?:https://(?:firebase|identitytoolkit|securetoken)\.googleapis\.com[^\s\"'<>]*|X-Goog-Api-Key)", re.IGNORECASE)
 _ASSIGNMENT_RE = re.compile(r"(?i)(?:api[_-]?secret|client[_-]?secret|auth[_-]?secret|db[_-]?password|signing[_-]?key)\s*[:=]\s*['\"]?([A-Za-z0-9_./+=-]{16,64})")
+_NAMED_CRYPTO_KEY_RE = re.compile(r"(?i)(?:passwordKey|aesKey|encryptionKey|cipherKey|secretKey|desKey|hmacKey|masterKey)\s*[:=]\s*['\"]?([A-Za-z0-9_./+=-]{8,64})")
+_DEX_KEY_FIELD_RE = re.compile(r'(?i)(?:passwordKey|aesKey|encryptionKey|secretKey)[^\x00]{0,120}"([A-Za-z0-9_./+=-]{8,64})"')
 
 
 def shannon_entropy(value: str) -> float:
@@ -45,7 +48,9 @@ class CloudSecretsEngine:
         secret_hits: List[str] = []
         firebase_dbs: Set[str] = set()
         firebase_buckets: Set[str] = set()
+        firebase_web_configs: Set[str] = set()
         google_keys: Set[str] = set()
+        low_entropy_keys: List[str] = []
         remote_config_detected = False
 
         try:
@@ -73,10 +78,15 @@ class CloudSecretsEngine:
                         if shannon_entropy(m) >= 3.5:
                             secret_hits.append(f"High-entropy secret assignment in {name} (H={shannon_entropy(m):.2f}): [REDACTED]")
 
+                    for km in _NAMED_CRYPTO_KEY_RE.findall(text)[:10] + _DEX_KEY_FIELD_RE.findall(text)[:10]:
+                        low_entropy_keys.append(f"Named cryptographic key literal in {name}: {km[:4]}*** (len={len(km)})")
+
                     for db in _FIREBASE_DB_RE.findall(text):
                         firebase_dbs.add(db.rstrip("/"))
                     for bucket in _FIREBASE_BUCKET_RE.findall(text):
                         firebase_buckets.add(bucket)
+                    for fwc in _FIREBASE_WEBCONFIG_RE.findall(text):
+                        firebase_web_configs.add(fwc)
                     if "FirebaseRemoteConfig" in text or "firebaseremoteconfig" in text.lower():
                         remote_config_detected = True
         except (OSError, zipfile.BadZipFile):
@@ -148,18 +158,33 @@ class CloudSecretsEngine:
                 remediation="Enforce strict Firebase Realtime Database security rules (auth != null and user ownership checks).",
             ))
 
-        if firebase_buckets or remote_config_detected:
+        if low_entropy_keys:
+            findings.append(Finding(
+                check_id="AND-CRYP-01",
+                title=f"Hardcoded Named Cryptographic Key Literals Detected ({len(low_entropy_keys)})",
+                category="MASVS-CRYPTO",
+                tab_index=3,
+                severity=Severity.HIGH,
+                status=CheckStatus.FAIL,
+                automation_level=AutomationLevel.AUTOMATED,
+                cwe_id="CWE-321",
+                description="Static cryptographic key names (passwordKey/aesKey/secretKey) paired with fixed string literals (including low-entropy/repeated keys) were detected.",
+                evidence="\n".join(sorted(set(low_entropy_keys))[:15]),
+                remediation="Remove hardcoded symmetric/password keys from bytecode and derive or protect keys via AndroidKeyStore.",
+            ))
+
+        if firebase_buckets or firebase_web_configs or remote_config_detected:
             findings.append(Finding(
                 check_id="STA-CLOUD-FIREBASE",
-                title="Firebase Storage Bucket / Remote Config Exposure Review",
+                title="Firebase Storage Bucket / Web Config / Remote Config Exposure Review",
                 category="Backend API and Server-side Testing",
                 tab_index=11,
-                severity=Severity.LOW,
+                severity=Severity.MEDIUM if firebase_web_configs else Severity.LOW,
                 status=CheckStatus.NEEDS_REVIEW,
                 automation_level=AutomationLevel.ASSISTED,
-                description="Firebase Storage bucket references or Remote Config APIs detected; verify IAM/rules and ensure Remote Config holds no secrets.",
-                evidence=f"Buckets: {sorted(firebase_buckets)[:10]} | RemoteConfig={remote_config_detected}",
-                remediation="Restrict Firebase Storage rules and avoid storing sensitive keys in Remote Config.",
+                description="Firebase Storage buckets, Web Config/IdentityToolkit endpoints, or Remote Config APIs detected; verify rules and restrict API keys.",
+                evidence=f"Buckets: {sorted(firebase_buckets)[:10]} | WebConfigMarkers: {sorted(firebase_web_configs)[:10]} | RemoteConfig={remote_config_detected}",
+                remediation="Restrict Firebase Storage rules, enforce Android package/SHA-1 restrictions on X-Goog-Api-Key, and exclude secrets from Remote Config.",
             ))
 
         return findings

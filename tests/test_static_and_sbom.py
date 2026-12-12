@@ -78,7 +78,7 @@ class TestStaticAndSBOM(unittest.TestCase):
 
         secure_manifest = """<?xml version="1.0" encoding="utf-8"?>
         <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.secure.app">
-          <application android:usesCleartextTraffic="false" android:allowBackup="false">
+          <application android:usesCleartextTraffic="false" android:allowBackup="false" android:networkSecurityConfig="@xml/network_security_config">
             <activity android:name=".MainActivity" android:launchMode="singleTask" android:taskAffinity=""/>
           </application>
         </manifest>"""
